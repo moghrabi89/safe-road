@@ -136,6 +136,24 @@ class RouterTest {
     }
 
     @Test
+    fun `calls a turn back through a median gap a U-turn`() {
+        val graph = TestGraphs().run {
+            val a = node(0.0, 0.0)
+            val b = node(5.0, 0.0)
+            val c = node(5.0, 0.2) // 20 m across the median
+            val d = node(1.0, 0.2)
+            road(a, b, oneWay = true)
+            road(b, node(9.0, 0.0), oneWay = true)
+            road(b, c)
+            road(c, d, oneWay = true)
+            road(node(9.0, 0.2), c, oneWay = true)
+            graph()
+        }
+        val steps = graph.drive(at(0.5, 0.0), at(2.0, 0.2)).steps
+        assertEquals(listOf(Maneuver.DEPART, Maneuver.U_TURN, Maneuver.ARRIVE), steps.map { it.maneuver })
+    }
+
+    @Test
     fun `gives turn instructions with street names`() {
         val graph = TestGraphs().run {
             val a = node(0.0, 0.0)

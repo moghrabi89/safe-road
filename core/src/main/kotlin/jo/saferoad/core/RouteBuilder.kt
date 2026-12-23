@@ -47,10 +47,42 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
 
         turns.add(Step(Maneuver.ARRIVE, "", points.lastIndex, 0.0))
         turnDistances.add(meters)
+        mergeTurnArounds(points, turns, turnDistances)
         val steps = turns.mapIndexed { i, step ->
             step.copy(meters = if (i < turns.lastIndex) turnDistances[i + 1] - turnDistances[i] else 0.0)
         }
         return Route(points, meters, seconds, exposures, steps)
+    }
+
+    /**
+     * Turning back on a divided road is two quick turns through a gap in the median.
+     * Saying "turn left" there would mislead, so it becomes a single U-turn.
+     */
+    private fun mergeTurnArounds(points: List<LatLng>, turns: MutableList<Step>, distances: MutableList<Double>) {
+        val along = DoubleArray(points.size)
+        for (i in 1 until points.size) along[i] = along[i - 1] + Geo.distance(points[i - 1], points[i])
+
+        /** Direction of travel at [distance] metres from the start. */
+        fun headingAt(distance: Double): Double {
+            var i = 0
+            while (i < points.size - 2 && along[i + 1] < distance) i++
+            return Geo.bearing(points[i], points[i + 1])
+        }
+
+        var index = 1
+        while (index < turns.lastIndex) {
+            val at = distances[index]
+            val change = (headingAt(at + TURN_AFTER) - headingAt(at - TURN_BEFORE) + 540) % 360 - 180
+            if (abs(change) > 150) {
+                turns[index] = turns[index].copy(maneuver = Maneuver.U_TURN)
+                while (index + 1 < turns.lastIndex && distances[index + 1] - at < TURN_AFTER) {
+                    turns[index] = turns[index].copy(street = turns[index + 1].street)
+                    turns.removeAt(index + 1)
+                    distances.removeAt(index + 1)
+                }
+            }
+            index++
+        }
     }
 
     /** Geometry of a directed edge, trimmed to the snapped start and end. */
@@ -88,7 +120,10 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
         val incoming = Geo.bearing(done[done.size - 2], done.last())
         val outgoing = Geo.bearing(next[0], next[1])
         val angle = (outgoing - incoming + 540) % 360 - 180
-        val junction = graph.outDegree(node) > 2
+        // A junction offers more than one way onwards, not counting the way we came.
+        var choices = 0
+        graph.forEachOutgoing(node) { if (it != before xor 1) choices++ }
+        val junction = choices > 1
         val newName = graph.name(after shr 1).let { it.isNotEmpty() && it != graph.name(before shr 1) }
         val turn = when {
             abs(angle) < 25 -> Maneuver.STRAIGHT
@@ -101,5 +136,10 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
             junction || newName -> turn
             else -> null // a bend in the same road needs no instruction
         }
+    }
+
+    private companion object {
+        const val TURN_BEFORE = 20.0
+        const val TURN_AFTER = 45.0
     }
 }
