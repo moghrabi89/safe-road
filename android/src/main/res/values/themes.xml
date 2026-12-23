@@ -1,0 +1,8 @@
+<resources>
+    <color name="brand">#0E8C7F</color>
+    <style name="Theme.SafeRoad" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:navigationBarColor">#FFFFFF</item>
+    </style>
+</resources>

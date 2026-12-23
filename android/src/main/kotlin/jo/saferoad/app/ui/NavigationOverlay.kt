@@ -1,0 +1,166 @@
+package jo.saferoad.app.ui
+
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.TurnLeft
+import androidx.compose.material.icons.rounded.TurnRight
+import androidx.compose.material.icons.rounded.TurnSlightLeft
+import androidx.compose.material.icons.rounded.TurnSlightRight
+import androidx.compose.material.icons.rounded.UTurnLeft
+import androidx.compose.material.icons.rounded.Straight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import jo.saferoad.app.AppViewModel
+import jo.saferoad.app.UiState
+import jo.saferoad.core.ArabicText
+import jo.saferoad.core.Maneuver
+
+// Left and right are physical directions: these icons must not mirror in the RTL layout.
+private fun icon(maneuver: Maneuver): ImageVector = when (maneuver) {
+    Maneuver.LEFT, Maneuver.SHARP_LEFT -> Icons.Rounded.TurnLeft
+    Maneuver.RIGHT, Maneuver.SHARP_RIGHT -> Icons.Rounded.TurnRight
+    Maneuver.SLIGHT_LEFT -> Icons.Rounded.TurnSlightLeft
+    Maneuver.SLIGHT_RIGHT -> Icons.Rounded.TurnSlightRight
+    Maneuver.U_TURN -> Icons.Rounded.UTurnLeft
+    Maneuver.ARRIVE -> Icons.Rounded.Flag
+    Maneuver.DEPART, Maneuver.STRAIGHT -> Icons.Rounded.Straight
+}
+
+@Composable
+fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel) {
+    val progress = state.progress
+    FloatingCard(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+        if (progress == null) {
+            Text("بانتظار إشارة الموقع…")
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Icon(icon(progress.next.maneuver), null, Modifier.size(52.dp), tint = Palette.Brand)
+                Column {
+                    Text(
+                        if (progress.arrived) "وصلت إلى وجهتك" else ArabicText.distance(progress.metersToNext),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (!progress.arrived) Text(ArabicText.instruction(progress.next))
+                }
+            }
+            progress.hazardAhead?.takeIf { it.second < 600 }?.let { (exposure, distance) ->
+                val where = if (distance < 20) "الآن" else "بعد ${ArabicText.distance(distance)}"
+                Notice("${ArabicText.hazard(exposure.hazard)} $where", warning = true)
+            }
+            if (progress.offRoute && !progress.arrived) Notice("خرجت عن المسار، لا بأس. أبحث عن طريق جديد…")
+        }
+        state.message?.let { Notice(it, warning = true) }
+        state.afterStop?.let {
+            TextButton(viewModel::continueTrip) { Text("أكمل إلى ${it.name}") }
+        }
+    }
+
+    if (state.resting) {
+        RestPanel(state, viewModel, Modifier.align(Alignment.BottomCenter))
+    } else {
+        FloatingCard(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    progress?.let { "المتبقي ${ArabicText.distance(it.remainingMeters)}" }.orEmpty(),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                IconButton({ viewModel.back() }) { Icon(Icons.Rounded.Close, "إنهاء الرحلة") }
+            }
+            RaisedButton("أريد أن أتوقف", viewModel::rest, Modifier.fillMaxWidth(), Icons.Rounded.PauseCircle)
+        }
+    }
+}
+
+/** Breathing exercise plus places to pull over. */
+@Composable
+fun RestPanel(state: UiState, viewModel: AppViewModel, modifier: Modifier) {
+    FloatingCard(modifier.fillMaxWidth()) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("أنت بخير. توقف في مكان آمن أولاً.", fontWeight = FontWeight.Bold)
+            BreathingCircle()
+            state.restStops.take(3).forEach { place -> PlaceRow(place) { viewModel.choose(place) } }
+            RaisedButton("أنا جاهز للمتابعة", viewModel::resume, Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ArrowBack)
+        }
+    }
+}
+
+/** Four seconds in, four held, six out: a slow exhale helps the body settle. */
+@Composable
+private fun BreathingCircle() {
+    val transition = rememberInfiniteTransition(label = "breathing")
+    val size by transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 0.55f,
+        animationSpec = infiniteRepeatable(
+            keyframes {
+                durationMillis = 14_000
+                0.55f at 0 using FastOutSlowInEasing
+                1f at 4_000
+                1f at 8_000 using FastOutSlowInEasing
+                0.55f at 14_000
+            },
+            RepeatMode.Restart,
+        ),
+        label = "size",
+    )
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 14f,
+        animationSpec = infiniteRepeatable(tween(14_000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "phase",
+    )
+    Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(132.dp).scale(size)
+                .background(Brush.radialGradient(listOf(Palette.BrandLight, Palette.BrandSoft)), CircleShape),
+        )
+        Text(
+            when {
+                phase < 4 -> "شهيق"
+                phase < 8 -> "احبس"
+                else -> "زفير"
+            },
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}

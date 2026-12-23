@@ -1,0 +1,58 @@
+package jo.saferoad.core
+
+import kotlinx.serialization.Serializable
+
+/** What the driver wants to stay away from. */
+@Serializable
+data class AvoidOptions(
+    val highways: Boolean = true,
+    val mainRoads: Boolean = true,
+    val secondaryRoads: Boolean = false,
+    val tunnels: Boolean = true,
+    val bridges: Boolean = false,
+    /** Strict accepts very long detours; otherwise short stretches are tolerated. */
+    val strict: Boolean = true,
+)
+
+@Serializable
+enum class Hazard { HIGHWAY, MAIN_ROAD, SECONDARY_ROAD, TUNNEL, BRIDGE }
+
+/** A stretch of the route that the driver asked to avoid but could not be. */
+@Serializable
+data class Exposure(val hazard: Hazard, val startPoint: Int, val endPoint: Int, val meters: Double)
+
+@Serializable
+enum class Maneuver { DEPART, STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, U_TURN, ARRIVE }
+
+@Serializable
+data class Step(
+    val maneuver: Maneuver,
+    val street: String,
+    /** Index in [Route.points] where the manoeuvre happens. */
+    val point: Int,
+    /** Metres driven after this manoeuvre until the next one. */
+    val meters: Double,
+)
+
+@Serializable
+data class Route(
+    val points: List<LatLng>,
+    val meters: Double,
+    val seconds: Double,
+    val exposures: List<Exposure>,
+    val steps: List<Step>,
+) {
+    val exposedMeters: Double get() = exposures.sumOf { it.meters }
+}
+
+@Serializable
+data class RouteRequest(val from: LatLng, val to: LatLng, val avoid: AvoidOptions = AvoidOptions())
+
+sealed interface RouteResult {
+    data class Success(val route: Route) : RouteResult
+
+    /** The start or the destination is nowhere near a drivable road. */
+    data class OffNetwork(val isOrigin: Boolean) : RouteResult
+
+    data object NoRoute : RouteResult
+}

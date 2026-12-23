@@ -1,0 +1,7 @@
+<configuration>
+    <appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder><pattern>%d{ISO8601} %-5level %logger{36} - %msg%n</pattern></encoder>
+    </appender>
+    <!-- Request bodies and positions are never logged. -->
+    <root level="INFO"><appender-ref ref="STDOUT"/></root>
+</configuration>
