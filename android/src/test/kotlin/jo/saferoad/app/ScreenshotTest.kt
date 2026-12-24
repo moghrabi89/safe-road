@@ -94,6 +94,19 @@ class ScreenshotTest {
     }
 
     @Test
+    fun welcome() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val model = AppViewModel(FakeEngine(), MemoryStore(Settings()), {})
+        compose.setContent {
+            SafeRoadTheme {
+                val state by model.state.collectAsState()
+                MainScreen(state, model) { FakeMap() }
+            }
+        }
+        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("../docs/screenshots/welcome.png")
+    }
+
+    @Test
     fun settings() {
         compose.setContent { SafeRoadTheme { androidx.compose.material3.Surface { SettingsContent(Settings()) {} } } }
         compose.onRoot().captureRoboImage("../docs/screenshots/settings.png")

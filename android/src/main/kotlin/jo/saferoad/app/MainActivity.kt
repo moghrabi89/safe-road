@@ -2,6 +2,7 @@ package jo.saferoad.app
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -9,56 +10,41 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import jo.saferoad.app.platform.LocationSource
-import jo.saferoad.app.platform.Speaker
 import jo.saferoad.app.ui.MainScreen
 import jo.saferoad.app.ui.MapPane
 import jo.saferoad.app.ui.SafeRoadTheme
 
 class MainActivity : ComponentActivity() {
-    private var speaker: Speaker? = null
-    private lateinit var location: LocationSource
-
-    private val viewModel: AppViewModel by viewModels {
-        val app = application as SafeRoadApplication
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(
-                app.engine,
-                PreferencesStore(app.getSharedPreferences("settings", MODE_PRIVATE)),
-                SpeechRelay::speak,
-            ) as T
-        }
-    }
+    private val app get() = application as SafeRoadApplication
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        speaker = Speaker(this).also { SpeechRelay.target = it }
-        location = LocationSource(this) { viewModel.onPosition(it) }
+        val viewModel = app.navigation
 
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val permissions = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions(),
-            ) { if (hasLocation()) location.start() }
+            ) { if (hasLocation()) app.location.start() }
 
             LaunchedEffect(state.settings.welcomed) {
                 if (state.settings.welcomed && !hasLocation()) {
-                    permissions.launch(
-                        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                    val wanted = mutableListOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
                     )
+                    // Only so that the trip notification can be seen; guidance works without it.
+                    if (Build.VERSION.SDK_INT >= 33) wanted += Manifest.permission.POST_NOTIFICATIONS
+                    permissions.launch(wanted.toTypedArray())
                 }
             }
             LaunchedEffect(state.screen) {
                 if (state.screen == Screen.NAVIGATING) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    app.startTracking()
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
@@ -73,29 +59,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (hasLocation()) location.start()
+        app.visible = true
+        if (hasLocation()) app.location.start()
     }
 
     override fun onStop() {
-        location.stop()
+        app.visible = false
+        // During a trip the foreground service keeps the location running.
+        if (app.navigation.state.value.screen != Screen.NAVIGATING) app.location.stop()
         super.onStop()
-    }
-
-    override fun onDestroy() {
-        SpeechRelay.target = null
-        speaker?.shutdown()
-        super.onDestroy()
     }
 
     private fun hasLocation() = listOf(
         Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
     ).any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
-}
-
-/** Lets the view model outlive the activity without holding on to its speaker. */
-private object SpeechRelay {
-    var target: Speaker? = null
-    fun speak(text: String) {
-        target?.speak(text)
-    }
 }

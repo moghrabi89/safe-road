@@ -14,9 +14,11 @@ docker build -f server/Dockerfile -t safe-road . && docker run -p 8080:8080 safe
 ## `POST /v1/route`
 ```json
 {"from":{"lat":31.9516,"lon":35.934},"to":{"lat":32.014,"lon":35.873},
- "avoid":{"highways":true,"mainRoads":true,"secondaryRoads":false,"tunnels":true,"bridges":false,"strict":true}}
+ "avoid":{"highways":true,"mainRoads":true,"secondaryRoads":false,"tunnels":true,"bridges":false,"strict":true,"roundabouts":false,"blocked":[]},
+ "heading":null}
 ```
-`avoid` اختياري. الرد: `points`، `meters`، `seconds`، `exposures` (المقاطع التي تعذر تجنبها)، `steps`.
+`avoid` و`heading` (اتجاه السيارة بالدرجات) اختياريان. `blocked` نقاط على شوارع يريد المستخدم تجنبها، بحد
+أقصى 100. الرد: `points`، `meters`، `seconds`، `exposures` (المقاطع التي تعذر تجنبها)، `steps`.
 
 | الرمز | المعنى |
 |---|---|
@@ -29,4 +31,4 @@ docker build -f server/Dockerfile -t safe-road . && docker run -p 8080:8080 safe
 حتى 20 مكاناً. `lat` و`lon` اختياريان لترتيب الأقرب.
 
 ## `GET /v1/rest-stops?lat=31.95&lon=35.91`
-أقرب 5 أماكن للوقوف ضمن 3 كم.
+أقرب 5 أماكن وقوف هادئة ضمن 3 كم (لا يحيط بها طريق سريع أو رئيسي أو نفق).

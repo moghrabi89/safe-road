@@ -14,6 +14,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,8 +46,15 @@ fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit) {
             onChange(settings.copy(avoid = avoid.copy(secondaryRoads = it)))
         }
         Toggle("الجسور", avoid.bridges) { onChange(settings.copy(avoid = avoid.copy(bridges = it))) }
+        Toggle("الدوارات", avoid.roundabouts) { onChange(settings.copy(avoid = avoid.copy(roundabouts = it))) }
         Toggle("تجنب صارم ولو طال الطريق", avoid.strict) { onChange(settings.copy(avoid = avoid.copy(strict = it))) }
         Toggle("التوجيه الصوتي", settings.voice) { onChange(settings.copy(voice = it)) }
+        if (avoid.blocked.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("شوارع طلبت تجنبها: ${avoid.blocked.size}", Modifier.weight(1f))
+                TextButton({ onChange(settings.copy(avoid = avoid.copy(blocked = emptyList()))) }) { Text("مسحها") }
+            }
+        }
         OutlinedTextField(
             value = settings.serverUrl,
             onValueChange = { onChange(settings.copy(serverUrl = it.trim())) },

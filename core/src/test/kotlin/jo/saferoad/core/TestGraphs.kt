@@ -9,7 +9,7 @@ class TestGraphs {
     private val nodes = ArrayList<LatLng>()
     private val edges = ArrayList<IntArray>()
     private val names = arrayListOf("")
-    private val bans = ArrayList<Pair<Int, Int>>()
+    private val bans = ArrayList<IntArray>()
 
     /** Node at (x, y) hundreds of metres east and north of the origin. */
     fun node(x: Double, y: Double): Int {
@@ -25,12 +25,12 @@ class TestGraphs {
         return edges.lastIndex
     }
 
-    fun ban(fromDirected: Int, toDirected: Int) = bans.add(fromDirected to toDirected)
+    fun ban(vararg sequence: Int) = bans.add(sequence)
 
     fun bytes(): ByteArray {
         val buffer = ByteArrayOutputStream()
         DataOutputStream(GZIPOutputStream(buffer)).use { out ->
-            out.writeInt(0x53524731)
+            out.writeInt(0x53524732)
             out.writeInt(nodes.size)
             out.writeInt(edges.size)
             out.writeInt(names.size)
@@ -54,9 +54,9 @@ class TestGraphs {
                 out.writeInt(name)
                 out.writeShort(0)
             }
-            for ((a, b) in bans) {
-                out.writeInt(a)
-                out.writeInt(b)
+            for (sequence in bans) {
+                out.writeByte(sequence.size)
+                sequence.forEach(out::writeInt)
             }
         }
         return buffer.toByteArray()

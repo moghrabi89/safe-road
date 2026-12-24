@@ -3,6 +3,7 @@ package jo.saferoad.core
 import kotlinx.serialization.Serializable
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
+import kotlin.math.abs
 
 @Serializable
 data class Place(
@@ -55,7 +56,20 @@ class PlaceIndex(entries: List<Pair<Place, String>>) {
             .map { it.first }
             .toList()
 
+    /** The name of a well known place right at [point], to recognise a turn by. */
+    fun landmarkAt(point: LatLng, radius: Double = 35.0): String? {
+        val latitudeReach = radius / Geo.METERS_PER_DEGREE
+        return places.asSequence()
+            .filter { it.kind in LANDMARK_KINDS && abs(it.location.lat - point.lat) <= latitudeReach }
+            .map { it to Geo.distance(point, it.location) }
+            .filter { it.second <= radius }
+            .minByOrNull { it.second }
+            ?.first?.name
+    }
+
     companion object {
+        val LANDMARK_KINDS = setOf("mosque", "fuel", "pharmacy", "hospital", "park")
+
         val REST_KINDS = setOf("parking", "fuel", "cafe", "mosque", "park", "pharmacy", "hospital")
 
         private val DIACRITICS = Regex("[\\u064B-\\u065F\\u0670\\u0640]")
@@ -82,3 +96,11 @@ class PlaceIndex(entries: List<Pair<Place, String>>) {
             }
     }
 }
+
+/** Gives turns into unnamed streets a landmark to recognise them by. */
+fun Route.withLandmarks(places: PlaceIndex): Route = copy(
+    steps = steps.map { step ->
+        val needs = step.street.isEmpty() && step.maneuver !in setOf(Maneuver.DEPART, Maneuver.ROUNDABOUT, Maneuver.ARRIVE)
+        if (needs) step.copy(landmark = places.landmarkAt(points[step.point]).orEmpty()) else step
+    },
+)

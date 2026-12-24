@@ -15,9 +15,22 @@ object ArabicText {
             Maneuver.RIGHT -> "انعطف يميناً"
             Maneuver.SHARP_RIGHT -> "انعطف يميناً بشكل حاد"
             Maneuver.U_TURN -> "استدر للخلف عندما يكون ذلك آمناً"
+            Maneuver.ROUNDABOUT -> return roundabout(step)
             Maneuver.ARRIVE -> return "وصلت إلى وجهتك"
         }
-        return if (step.street.isEmpty()) action else "$action في ${step.street}"
+        return when {
+            step.street.isNotEmpty() -> "$action في ${step.street}"
+            step.landmark.isNotEmpty() -> "$action عند ${step.landmark}"
+            else -> action
+        }
+    }
+
+    private val ORDINALS = listOf("الأول", "الثاني", "الثالث", "الرابع", "الخامس", "السادس")
+
+    private fun roundabout(step: Step): String {
+        val exit = ORDINALS.getOrNull(step.exit - 1)
+        val action = if (exit == null) "ادخل الدوار بهدوء" else "في الدوار، خذ المخرج $exit"
+        return if (step.street.isEmpty()) action else "$action إلى ${step.street}"
     }
 
     fun distance(meters: Double): String = when {
@@ -36,5 +49,7 @@ object ArabicText {
         Hazard.SECONDARY_ROAD -> "شارع عريض"
         Hazard.TUNNEL -> "نفق"
         Hazard.BRIDGE -> "جسر"
+        Hazard.MARKED -> "شارع طلبت تجنبه"
+        Hazard.ROUNDABOUT -> "دوار"
     }
 }

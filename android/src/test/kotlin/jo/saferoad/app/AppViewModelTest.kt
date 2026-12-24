@@ -1,9 +1,12 @@
 package jo.saferoad.app
 
 import jo.saferoad.core.LatLng
+import jo.saferoad.core.RouteRequest
 import jo.saferoad.core.RouteResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -87,6 +90,70 @@ class AppViewModelTest {
         model.continueTrip()
         assertEquals("البيت", model.state.value.destination?.name)
         assertEquals(null, model.state.value.afterStop)
+    }
+
+    @Test
+    fun `still warns about an unwanted road while the driver is stopping`() {
+        val model = viewModel()
+        model.onPosition(start)
+        model.choose(cafe)
+        model.startNavigation()
+        model.rest()
+        model.onPosition(LatLng(31.953, 35.91))
+        assertTrue(spoken.any { "تنبيه" in it })
+        val warned = spoken.count { "تنبيه" in it }
+        model.resume()
+        model.onPosition(LatLng(31.9531, 35.91))
+        assertEquals(warned + 1, spoken.count { "تنبيه" in it })
+    }
+
+    @Test
+    fun `closing while searching does not claim that there is no route`() {
+        // A queueing dispatcher, like the Android main thread.
+        val dispatcher = StandardTestDispatcher()
+        Dispatchers.setMain(dispatcher)
+        val slow = object : Engine by engine {
+            override suspend fun route(request: RouteRequest): RouteResult = awaitCancellation()
+        }
+        val model = AppViewModel(slow, MemoryStore(), spoken::add)
+        model.onPosition(start)
+        model.choose(cafe)
+        dispatcher.scheduler.advanceUntilIdle()
+        model.back()
+        dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(Screen.EXPLORE, model.state.value.screen)
+        assertEquals(null, model.state.value.message)
+    }
+
+    @Test
+    fun `remembers a street to avoid and recalculates`() {
+        val store = MemoryStore()
+        val model = viewModel(store)
+        model.onPosition(start)
+        model.choose(cafe)
+        model.avoidStreet(start)
+        assertEquals(listOf(start), store.settings.avoid.blocked)
+        assertEquals(listOf(start), engine.requests.last().avoid.blocked)
+    }
+
+    @Test
+    fun `says so when there is no street to avoid at that point`() {
+        engine.street = false
+        val store = MemoryStore()
+        val model = viewModel(store)
+        model.avoidStreet(start)
+        assertTrue(store.settings.avoid.blocked.isEmpty())
+        assertContains(model.state.value.message!!, "لا يوجد شارع")
+    }
+
+    @Test
+    fun `tells the router which way a moving car points`() {
+        val model = viewModel()
+        model.onPosition(start)
+        model.choose(cafe)
+        model.startNavigation()
+        repeat(4) { model.onPosition(LatLng(31.97, 35.95), heading = 90.0) }
+        assertEquals(90.0, engine.requests.last().heading)
     }
 
     @Test

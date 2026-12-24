@@ -1,6 +1,14 @@
 package jo.saferoad.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.remember
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import jo.saferoad.core.AvoidOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,7 +83,12 @@ fun MainScreen(state: UiState, viewModel: AppViewModel, map: @Composable () -> U
         AlertDialog(
             onDismissRequest = viewModel::dismissPressed,
             title = { Text("هذه النقطة") },
-            text = { Text("ماذا تريد أن تفعل بها؟") },
+            text = {
+                Column {
+                    Text("ماذا تريد أن تفعل بها؟")
+                    TextButton({ state.pressed?.let(viewModel::avoidStreet) }) { Text("تجنّب هذا الشارع دائماً") }
+                }
+            },
             confirmButton = { TextButton(viewModel::goToPressed) { Text("اذهب إلى هنا") } },
             dismissButton = { TextButton(viewModel::startFromPressed) { Text("ابدأ من هنا") } },
         )
@@ -84,7 +97,9 @@ fun MainScreen(state: UiState, viewModel: AppViewModel, map: @Composable () -> U
         SettingsSheet(state.settings, viewModel::updateSettings) { settingsOpen = false }
     }
     if (!state.settings.welcomed) {
-        WelcomeDialog { viewModel.updateSettings(state.settings.copy(welcomed = true)) }
+        WelcomeDialog(state.settings.avoid) {
+            viewModel.updateSettings(state.settings.copy(avoid = it, welcomed = true))
+        }
     }
 }
 
@@ -156,17 +171,35 @@ fun PlaceRow(place: Place, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WelcomeDialog(onAccept: () -> Unit) {
+private fun WelcomeDialog(initial: AvoidOptions, onAccept: (AvoidOptions) -> Unit) {
+    var avoid by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = {},
         title = { Text("أهلاً بك في الطريق الآمن") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("نختار لك الشوارع الداخلية والفرعية، ونبعدك قدر الإمكان عن الطرق السريعة والرئيسية والأنفاق.")
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                Text("ما الذي يقلقك على الطريق؟ سنبعدك عنه قدر الإمكان.", fontWeight = FontWeight.Bold)
+                Worry("الأنفاق", avoid.tunnels) { avoid = avoid.copy(tunnels = it) }
+                Worry("الطرق السريعة", avoid.highways) { avoid = avoid.copy(highways = it) }
+                Worry("الطرق الرئيسية", avoid.mainRoads) { avoid = avoid.copy(mainRoads = it) }
+                Worry("الشوارع العريضة", avoid.secondaryRoads) { avoid = avoid.copy(secondaryRoads = it) }
+                Worry("الجسور", avoid.bridges) { avoid = avoid.copy(bridges = it) }
+                Worry("الدوارات", avoid.roundabouts) { avoid = avoid.copy(roundabouts = it) }
                 Text("بيانات الخرائط قد تكون ناقصة أو قديمة. انتبه دائماً للطريق واللافتات، وجهّز رحلتك قبل أن تتحرك.")
                 Text("التطبيق يساعدك على الطريق، ولا يغني عن دعم مختص نفسي إن احتجت إليه.")
             }
         },
-        confirmButton = { TextButton(onAccept) { Text("فهمت، لنبدأ") } },
+        confirmButton = { TextButton({ onAccept(avoid) }) { Text("فهمت، لنبدأ") } },
     )
+}
+
+@Composable
+private fun Worry(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked, onCheckedChange = null)
+        Text(label, Modifier.padding(start = 10.dp))
+    }
 }

@@ -12,17 +12,20 @@ data class AvoidOptions(
     val bridges: Boolean = false,
     /** Strict accepts very long detours; otherwise short stretches are tolerated. */
     val strict: Boolean = true,
+    val roundabouts: Boolean = false,
+    /** Places whose street the driver marked as distressing. */
+    val blocked: List<LatLng> = emptyList(),
 )
 
 @Serializable
-enum class Hazard { HIGHWAY, MAIN_ROAD, SECONDARY_ROAD, TUNNEL, BRIDGE }
+enum class Hazard { HIGHWAY, MAIN_ROAD, SECONDARY_ROAD, TUNNEL, BRIDGE, MARKED, ROUNDABOUT }
 
 /** A stretch of the route that the driver asked to avoid but could not be. */
 @Serializable
 data class Exposure(val hazard: Hazard, val startPoint: Int, val endPoint: Int, val meters: Double)
 
 @Serializable
-enum class Maneuver { DEPART, STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, U_TURN, ARRIVE }
+enum class Maneuver { DEPART, STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, U_TURN, ROUNDABOUT, ARRIVE }
 
 @Serializable
 data class Step(
@@ -32,6 +35,10 @@ data class Step(
     val point: Int,
     /** Metres driven after this manoeuvre until the next one. */
     val meters: Double,
+    /** A nearby place to recognise the turn by, for streets without a name. */
+    val landmark: String = "",
+    /** Which exit to take from a roundabout, counting from 1; 0 when unknown. */
+    val exit: Int = 0,
 )
 
 @Serializable
@@ -46,7 +53,13 @@ data class Route(
 }
 
 @Serializable
-data class RouteRequest(val from: LatLng, val to: LatLng, val avoid: AvoidOptions = AvoidOptions())
+data class RouteRequest(
+    val from: LatLng,
+    val to: LatLng,
+    val avoid: AvoidOptions = AvoidOptions(),
+    /** Compass direction the car is moving in, so that a new route does not start backwards. */
+    val heading: Double? = null,
+)
 
 sealed interface RouteResult {
     data class Success(val route: Route) : RouteResult

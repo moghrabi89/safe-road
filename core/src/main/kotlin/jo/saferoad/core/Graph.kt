@@ -28,6 +28,7 @@ object EdgeFlag {
     const val BRIDGE = 8
     const val LINK = 16
     const val UNPAVED = 32
+    const val ROUNDABOUT = 64
 }
 
 /** The point of the road network closest to a requested position. */
@@ -51,7 +52,8 @@ class Graph(
     private val geomLat: IntArray,
     private val geomLon: IntArray,
     private val names: Array<String>,
-    private val bannedTurns: Set<Long>,
+    /** Keyed by the forbidden departure; each value is the path that must precede it. */
+    private val bannedTurns: Map<Int, List<IntArray>>,
 ) {
     val nodeCount get() = nodeLat.size
     val edgeCount get() = from.size
@@ -83,7 +85,78 @@ class Graph(
     fun tail(directed: Int) = if (directed and 1 == 0) from[directed shr 1] else to[directed shr 1]
     fun head(directed: Int) = if (directed and 1 == 0) to[directed shr 1] else from[directed shr 1]
     fun node(n: Int) = LatLng(nodeLat[n] / 1e6, nodeLon[n] / 1e6)
-    fun turnAllowed(fromDirected: Int, toDirected: Int) = key(fromDirected, toDirected) !in bannedTurns
+
+    /**
+     * False when driving onto [next] right after [from] is forbidden. [previous] gives the
+     * directed edge driven before another one (negative when there is none), for bans that
+     * span several edges.
+     */
+    fun turnAllowed(from: Int, next: Int, previous: (Int) -> Int = { -1 }): Boolean {
+        val bans = bannedTurns[next] ?: return true
+        return bans.none { ban ->
+            var state = from
+            var i = ban.lastIndex
+            while (i >= 0 && state == ban[i]) {
+                i--
+                if (i >= 0) state = previous(state)
+            }
+            i < 0
+        }
+    }
+
+    /** Compass direction of travel when entering a directed edge. */
+    fun entryBearing(directed: Int): Double =
+        if (directed and 1 == 0) storedBearing(directed shr 1, atEnd = false)
+        else (storedBearing(directed shr 1, atEnd = true) + 180) % 360
+
+    /** Compass direction of travel when leaving a directed edge. */
+    fun exitBearing(directed: Int): Double =
+        if (directed and 1 == 0) storedBearing(directed shr 1, atEnd = true)
+        else (storedBearing(directed shr 1, atEnd = false) + 180) % 360
+
+    private fun storedBearing(edge: Int, atEnd: Boolean): Double {
+        val start = geomStart[edge]
+        val end = geomStart[edge + 1]
+        fun shape(i: Int) = LatLng(geomLat[i] / 1e6, geomLon[i] / 1e6)
+        return if (atEnd) {
+            Geo.bearing(if (end > start) shape(end - 1) else node(from[edge]), node(to[edge]))
+        } else {
+            Geo.bearing(node(from[edge]), if (end > start) shape(start) else node(to[edge]))
+        }
+    }
+
+    /** Every edge touching a node, whatever its direction. Built only when first needed. */
+    private val touching: Array<IntList> by lazy {
+        Array(nodeCount) { IntList() }.also { lists ->
+            for (e in 0 until edgeCount) {
+                lists[from[e]].add(e)
+                lists[to[e]].add(e)
+            }
+        }
+    }
+
+    /**
+     * The street around [position]: the nearest edge plus, for a named street, the edges of
+     * the same name up to [reach] metres either way. Empty when no road is close.
+     */
+    fun streetAround(position: LatLng, reach: Double = 300.0): Set<Int> {
+        val seed = snap(position, radius = 60.0)?.edge ?: return emptySet()
+        val found = hashSetOf(seed)
+        if (name(seed).isEmpty()) return found
+        val queue = ArrayDeque(listOf(seed to 0.0))
+        while (queue.isNotEmpty()) {
+            val (edge, travelled) = queue.removeFirst()
+            if (travelled >= reach) continue
+            for (node in intArrayOf(from[edge], to[edge])) {
+                val list = touching[node]
+                for (i in 0 until list.size) {
+                    val next = list[i]
+                    if (name(next) == name(seed) && found.add(next)) queue.add(next to travelled + length[next])
+                }
+            }
+        }
+        return found
+    }
 
     fun forEachOutgoing(node: Int, action: (Int) -> Unit) {
         for (i in outStart[node] until outStart[node + 1]) action(outEdges[i])
@@ -182,7 +255,7 @@ class Graph(
 
     companion object {
         private const val CELL = 0.004
-        private const val MAGIC = 0x53524731 // "SRG1"
+        private const val MAGIC = 0x53524732 // "SRG2"
 
         fun key(high: Int, low: Int): Long = (high.toLong() shl 32) or (low.toLong() and 0xffffffffL)
 
@@ -229,8 +302,11 @@ class Graph(
                     }
                     geomStart[e + 1] = geomLat.size
                 }
-                val bans = HashSet<Long>(banCount * 2)
-                repeat(banCount) { bans.add(key(input.readInt(), input.readInt())) }
+                val bans = HashMap<Int, MutableList<IntArray>>()
+                repeat(banCount) {
+                    val sequence = IntArray(input.readUnsignedByte()) { input.readInt() }
+                    bans.getOrPut(sequence.last()) { ArrayList(1) }.add(sequence.copyOf(sequence.size - 1))
+                }
                 return Graph(
                     nodeLat, nodeLon, from, to, length, roadClass, flags, speed, nameIndex,
                     geomStart, geomLat.toArray(), geomLon.toArray(), names, bans,

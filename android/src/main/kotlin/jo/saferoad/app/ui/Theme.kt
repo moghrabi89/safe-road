@@ -57,6 +57,7 @@ fun SafeRoadTheme(content: @Composable () -> Unit) {
         secondaryContainer = Palette.BrandSoft,
         background = Palette.Surface,
         surface = Palette.Surface,
+        surfaceContainerHigh = Palette.Surface,
         onSurface = Palette.Ink,
         onSurfaceVariant = Palette.Muted,
     )

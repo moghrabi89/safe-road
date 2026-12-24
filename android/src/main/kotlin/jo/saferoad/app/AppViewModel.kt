@@ -9,6 +9,7 @@ import jo.saferoad.core.Progress
 import jo.saferoad.core.RouteRequest
 import jo.saferoad.core.RouteResult
 import jo.saferoad.core.VoiceGuide
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ class AppViewModel(
     private var routeJob: Job? = null
     private var offRouteFixes = 0
     private var arrived = false
+    private var heading: Double? = null
 
     init {
         viewModelScope.launch {
@@ -102,9 +104,14 @@ class AppViewModel(
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
             mutableState.update { it.copy(busy = true, message = null) }
-            val result = runCatching {
-                engine.route(RouteRequest(start, destination.location, current.settings.avoid))
-            }.getOrElse { RouteResult.NoRoute }
+            val result = try {
+                val moving = heading.takeIf { keepNavigating }
+                engine.route(RouteRequest(start, destination.location, current.settings.avoid, moving))
+            } catch (cancelled: CancellationException) {
+                throw cancelled // the driver closed the screen: that is not a failed search
+            } catch (error: Exception) {
+                RouteResult.NoRoute
+            }
             when (result) {
                 is RouteResult.Success -> {
                     if (keepNavigating) follow(result.route)
@@ -146,12 +153,13 @@ class AppViewModel(
         mutableState.update { it.copy(progress = null) }
     }
 
-    fun onPosition(position: LatLng) {
+    fun onPosition(position: LatLng, heading: Double? = null) {
+        this.heading = heading
         mutableState.update { it.copy(position = position) }
         if (state.value.screen != Screen.NAVIGATING) return
         val progress: Progress = navigator?.update(position) ?: return
         mutableState.update { it.copy(progress = progress) }
-        guide.announce(progress)?.takeUnless { state.value.resting }?.let(::say)
+        guide.announce(progress, hazardsOnly = state.value.resting)?.let(::say)
         // A few consecutive fixes, so that GPS noise does not trigger a new route.
         arrived = arrived || progress.arrived // leaving the car park afterwards is not a detour
         offRouteFixes = if (progress.offRoute && !arrived) offRouteFixes + 1 else 0
@@ -166,12 +174,37 @@ class AppViewModel(
         mutableState.update { it.copy(resting = true, restStops = emptyList()) }
         say("لا بأس. توقف في أول مكان آمن، ثم تنفّس معي.")
         viewModelScope.launch {
-            val stops = engine.restStops(position)
+            val stops = engine.restStops(position, state.value.settings.avoid)
             mutableState.update { it.copy(restStops = stops) }
         }
     }
 
-    fun resume() = mutableState.update { it.copy(resting = false) }
+    fun resume() {
+        guide.repeatHazards()
+        mutableState.update { it.copy(resting = false) }
+    }
+
+    /** Remembers that the street at [point] is distressing, so later routes keep off it. */
+    fun avoidStreet(point: LatLng) {
+        mutableState.update { it.copy(pressed = null) }
+        viewModelScope.launch {
+            if (!engine.hasStreet(point)) {
+                mutableState.update { it.copy(message = "لا يوجد شارع عند هذه النقطة. اضغط على الشارع نفسه.") }
+                return@launch
+            }
+            val settings = state.value.settings
+            val blocked = (settings.avoid.blocked + point).takeLast(100)
+            updateSettings(settings.copy(avoid = settings.avoid.copy(blocked = blocked)))
+            mutableState.update { it.copy(message = "تم. سأبتعد عن هذا الشارع قدر الإمكان.") }
+        }
+    }
+
+    /** Ends guidance, for example from the notification. */
+    fun endTrip() {
+        if (state.value.screen != Screen.NAVIGATING) return
+        routeJob?.cancel()
+        mutableState.update { it.copy(screen = Screen.PREVIEW, progress = null, busy = false, resting = false) }
+    }
 
     /** Back button and close button. Returns false when there is nothing left to close. */
     fun back(): Boolean {
@@ -179,10 +212,7 @@ class AppViewModel(
         when {
             current.pressed != null -> dismissPressed()
             current.resting -> resume()
-            current.screen == Screen.NAVIGATING -> {
-                routeJob?.cancel()
-                mutableState.update { it.copy(screen = Screen.PREVIEW, progress = null, busy = false) }
-            }
+            current.screen == Screen.NAVIGATING -> endTrip()
             current.screen == Screen.PREVIEW || current.destination != null -> {
                 routeJob?.cancel()
                 mutableState.update {

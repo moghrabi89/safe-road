@@ -18,7 +18,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
-MAGIC = b"SRG1"
+MAGIC = b"SRG2"
 
 CLASSES = {
     "motorway": 0, "trunk": 1, "primary": 2, "secondary": 3, "tertiary": 4,
@@ -27,7 +27,7 @@ CLASSES = {
 }
 DEFAULT_SPEED = {0: 100, 1: 80, 2: 60, 3: 50, 4: 40, 5: 35, 6: 30, 7: 15, 8: 15, 9: 15, 10: 20}
 
-FORWARD, BACKWARD, TUNNEL, BRIDGE, LINK, UNPAVED = 1, 2, 4, 8, 16, 32
+FORWARD, BACKWARD, TUNNEL, BRIDGE, LINK, UNPAVED, ROUNDABOUT = 1, 2, 4, 8, 16, 32, 64
 CLOSED_FLAGS = {"is_under_construction", "is_abandoned", "is_indoor"}
 CAR_MODES = {"motor_vehicle", "car", "vehicle"}
 UNPAVED_SURFACES = {"unpaved", "gravel", "dirt"}
@@ -37,7 +37,8 @@ ARABIC = re.compile(r"[\u0600-\u06FF]")
 # Places offered when the driver asks to stop and rest.
 REST_CATEGORIES = {
     "parking": "parking", "gas_station": "fuel", "cafe": "cafe", "coffee_shop": "cafe",
-    "mosque": "mosque", "park": "park", "pharmacy": "pharmacy", "hospital": "hospital",
+    "park": "park", "hospital": "hospital", "fueling_station": "fuel",
+    "muslim_place_of_worship": "mosque", "pharmacy_and_drug_store": "pharmacy",
 }
 
 
@@ -113,7 +114,8 @@ def road_bits(row, start, end):
         values = set(rule.get("values") or [])
         if values & CLOSED_FLAGS:
             return None
-        bits |= TUNNEL if "is_tunnel" in values else 0
+        # Covered passages feel as enclosed as tunnels, so they are treated alike.
+        bits |= TUNNEL if values & {"is_tunnel", "is_covered"} else 0
         bits |= BRIDGE if "is_bridge" in values else 0
         bits |= LINK if "is_link" in values else 0
     for rule in row["road_surface"] or []:
@@ -195,27 +197,97 @@ def build_graph(rows):
 
 
 def resolve_restrictions(pieces, pending):
-    """Map segment level turn bans onto pairs of directed edges (edge * 2 + reversed)."""
+    """Map segment level turn bans onto sequences of directed edges (edge * 2 + reversed)."""
+    # For every segment: the pieces that start at a connector, in travel direction.
+    leaving = {}
+    for segment_id, parts in pieces.items():
+        table = leaving.setdefault(segment_id, {})
+        for edge, a, b in parts:
+            table.setdefault(a, []).append((edge * 2, b))
+            table.setdefault(b, []).append((edge * 2 + 1, a))
+
+    def walk(segment_id, start, goal):
+        """Directed pieces of one segment leading from connector start to connector goal."""
+        for direction in (0, 1):
+            path, at, seen = [], start, set()
+            while at != goal and at not in seen:
+                seen.add(at)
+                step = [s for s in leaving.get(segment_id, {}).get(at, []) if s[0] % 2 == direction]
+                if not step:
+                    break
+                path.append(step[0][0])
+                at = step[0][1]
+            if at == goal and path:
+                return path
+        return None
+
     banned = set()
     for segment_id, rule in pending:
         sequence = rule.get("sequence") or []
         when = rule.get("when") or {}
-        if len(sequence) != 1 or when.get("during") or when.get("mode") or when.get("vehicle"):
-            continue  # multi-step and conditional bans are not modelled
-        via, target = sequence[0]["connector_id"], sequence[0]["segment_id"]
-        arrivals, departures = [], []
+        if not sequence or when.get("during") or when.get("mode") or when.get("vehicle"):
+            continue  # time and vehicle dependent bans are not modelled
+        first = sequence[0]["connector_id"]
+        arrivals = []
         for edge, a, b in pieces.get(segment_id, []):
-            if b == via and when.get("heading") != "backward":
+            if b == first and when.get("heading") != "backward":
                 arrivals.append(edge * 2)
-            if a == via and when.get("heading") != "forward":
+            if a == first and when.get("heading") != "forward":
                 arrivals.append(edge * 2 + 1)
-        for edge, a, b in pieces.get(target, []):
-            if a == via and rule.get("final_heading") != "backward":
-                departures.append(edge * 2)
-            if b == via and rule.get("final_heading") != "forward":
-                departures.append(edge * 2 + 1)
-        banned.update((i, o) for i in arrivals for o in departures)
+
+        middle = []
+        for current, following in zip(sequence, sequence[1:]):
+            part = walk(current["segment_id"], current["connector_id"], following["connector_id"])
+            if part is None:
+                break
+            middle += part
+        else:
+            last = sequence[-1]
+            departures = []
+            for edge, a, b in pieces.get(last["segment_id"], []):
+                if a == last["connector_id"] and rule.get("final_heading") != "backward":
+                    departures.append(edge * 2)
+                if b == last["connector_id"] and rule.get("final_heading") != "forward":
+                    departures.append(edge * 2 + 1)
+            banned.update((i, *middle, o) for i in arrivals for o in departures)
     return sorted(banned)
+
+
+def find_roundabouts(nodes, edges):
+    """Indices of edges forming small, round, one way loops (the data does not tag them)."""
+    one_way = [i for i, e in enumerate(edges) if (e[4] & (FORWARD | BACKWARD)) in (FORWARD, BACKWARD)]
+    if not one_way:
+        return set()
+    ends = [(edges[i][0], edges[i][1]) if edges[i][4] & FORWARD else (edges[i][1], edges[i][0])
+            for i in one_way]
+    # Only short edges can belong to a roundabout.
+    short = [(i, u, v) for i, (u, v) in zip(one_way, ends) if edges[i][2] < 120]
+    if not short:
+        return set()
+    matrix = coo_matrix((np.ones(len(short)), ([u for _, u, _ in short], [v for _, _, v in short])),
+                        shape=(len(nodes), len(nodes)))
+    _, labels = connected_components(matrix, directed=True, connection="strong")
+    loops = {}
+    for i, u, v in short:
+        if labels[u] == labels[v]:
+            loops.setdefault(labels[u], []).append(i)
+
+    found = set()
+    for members in loops.values():
+        points = []
+        for i in members:
+            u, v, *_, inner = edges[i]
+            points += [nodes[u], *inner, nodes[v]]
+        lon, lat = np.array(points).T
+        x = (lon - lon.mean()) * 111195 * math.cos(math.radians(lat.mean()))
+        y = (lat - lat.mean()) * 111195
+        radius = np.hypot(x, y)
+        length = sum(edges[i][2] for i in members)
+        # A circle: every point about as far from the centre, and length close to 2 pi r.
+        if (4 < radius.mean() < 80 and radius.std() < 0.22 * radius.mean()
+                and 0.8 < length / (2 * math.pi * radius.mean()) < 1.25):
+            found.update(members)
+    return found
 
 
 def largest_component(nodes, edges, restrictions):
@@ -241,8 +313,8 @@ def largest_component(nodes, edges, restrictions):
             edge_map[i] = len(kept_edges)
             kept_edges.append((int(node_map[u]), int(node_map[v]), *rest))
     kept_restrictions = [
-        (edge_map[a // 2] * 2 + a % 2, edge_map[b // 2] * 2 + b % 2)
-        for a, b in restrictions if a // 2 in edge_map and b // 2 in edge_map
+        tuple(edge_map[d // 2] * 2 + d % 2 for d in ban)
+        for ban in restrictions if all(d // 2 in edge_map for d in ban)
     ]
     return kept_nodes, kept_edges, kept_restrictions
 
@@ -263,8 +335,8 @@ def write_graph(path, nodes, edges, names, restrictions):
         out += struct.pack(">iifBBBiH", u, v, length, road_class, bits, speed, name, len(inner))
         for lon, lat in inner:
             out += struct.pack(">ii", micro(lat), micro(lon))
-    for a, b in restrictions:
-        out += struct.pack(">ii", a, b)
+    for ban in restrictions:
+        out += struct.pack(f">B{len(ban)}i", len(ban), *ban)
     with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as stream:
         stream.write(out)
 
@@ -319,9 +391,12 @@ def main() -> None:
     rows = (row for batch in table.to_batches(20000) for row in batch.to_pylist())
     nodes, edges, names, restrictions = build_graph(rows)
     nodes, edges, restrictions = largest_component(nodes, edges, restrictions)
+    roundabouts = find_roundabouts(nodes, edges)
+    edges = [e[:4] + (e[4] | ROUNDABOUT,) + e[5:] if i in roundabouts else e for i, e in enumerate(edges)]
     write_graph(args.out / "jordan.srg", nodes, edges, names, restrictions)
     print(f"graph: {len(nodes)} nodes, {len(edges)} edges, {len(restrictions)} turn bans, "
-          f"{sum(bool(e[4] & TUNNEL) for e in edges)} tunnel edges")
+          f"{sum(bool(e[4] & TUNNEL) for e in edges)} tunnel or covered edges, "
+          f"{len(roundabouts)} roundabout edges, {sum(len(b) > 2 for b in restrictions)} multi step bans")
 
     places = build_places(args.raw, nodes, edges, names)
     write_places(args.out / "places.srp", places)

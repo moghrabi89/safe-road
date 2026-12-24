@@ -1,5 +1,6 @@
 package jo.saferoad.app
 
+import jo.saferoad.core.AvoidOptions
 import jo.saferoad.core.Exposure
 import jo.saferoad.core.Hazard
 import jo.saferoad.core.LatLng
@@ -28,8 +29,10 @@ class FakeEngine(var result: RouteResult = RouteResult.Success(sampleRoute)) : E
     val requests = mutableListOf<RouteRequest>()
     override suspend fun load() = Unit
     override suspend fun route(request: RouteRequest) = result.also { requests.add(request) }
+    var street = true
+    override suspend fun hasStreet(point: LatLng) = street
     override suspend fun search(query: String, near: LatLng?) = listOf(cafe)
-    override suspend fun restStops(near: LatLng) = listOf(cafe)
+    override suspend fun restStops(near: LatLng, avoid: AvoidOptions) = listOf(cafe)
 }
 
 class MemoryStore(var settings: Settings = Settings(welcomed = true)) : SettingsStore {

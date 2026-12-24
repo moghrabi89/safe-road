@@ -10,18 +10,25 @@ class CostModel(
     private val options: AvoidOptions,
     /** When false tunnels are only penalised; used as a last resort. */
     val banTunnels: Boolean,
+    /** Edges of the streets the driver marked. */
+    private val marked: Set<Int> = emptySet(),
 ) {
     private val strong = if (options.strict) 40.0 else 6.0
+
+    /** Fixed cost of driving onto an unwanted road, so that brief crossings are not free. */
+    val entrySeconds = if (options.strict) 180.0 else 20.0
 
     /** The hazard the driver wants to avoid on this edge, most distressing first. */
     fun hazard(edge: Int): Hazard? {
         val roadClass = graph.roadClass[edge].toInt()
         return when {
             options.tunnels && graph.has(edge, EdgeFlag.TUNNEL) -> Hazard.TUNNEL
+            edge in marked -> Hazard.MARKED
             options.highways && roadClass <= RoadClass.TRUNK -> Hazard.HIGHWAY
             options.mainRoads && roadClass == RoadClass.PRIMARY -> Hazard.MAIN_ROAD
             options.secondaryRoads && roadClass == RoadClass.SECONDARY -> Hazard.SECONDARY_ROAD
             options.bridges && graph.has(edge, EdgeFlag.BRIDGE) -> Hazard.BRIDGE
+            options.roundabouts && graph.has(edge, EdgeFlag.ROUNDABOUT) -> Hazard.ROUNDABOUT
             else -> null
         }
     }
@@ -34,7 +41,8 @@ class CostModel(
         var factor = when (hazard) {
             Hazard.TUNNEL -> 500.0
             Hazard.HIGHWAY -> strong * 1.5
-            Hazard.MAIN_ROAD, Hazard.BRIDGE -> strong
+            Hazard.MAIN_ROAD, Hazard.BRIDGE, Hazard.MARKED -> strong
+            Hazard.ROUNDABOUT -> strong / 5
             Hazard.SECONDARY_ROAD -> strong / 2
             null -> 1.0
         }

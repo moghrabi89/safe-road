@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PauseCircle
+import androidx.compose.material.icons.rounded.RoundaboutRight
 import androidx.compose.material.icons.rounded.TurnLeft
 import androidx.compose.material.icons.rounded.TurnRight
 import androidx.compose.material.icons.rounded.TurnSlightLeft
@@ -55,6 +56,7 @@ private fun icon(maneuver: Maneuver): ImageVector = when (maneuver) {
     Maneuver.SLIGHT_LEFT -> Icons.Rounded.TurnSlightLeft
     Maneuver.SLIGHT_RIGHT -> Icons.Rounded.TurnSlightRight
     Maneuver.U_TURN -> Icons.Rounded.UTurnLeft
+    Maneuver.ROUNDABOUT -> Icons.Rounded.RoundaboutRight
     Maneuver.ARRIVE -> Icons.Rounded.Flag
     Maneuver.DEPART, Maneuver.STRAIGHT -> Icons.Rounded.Straight
 }
@@ -118,6 +120,9 @@ fun RestPanel(state: UiState, viewModel: AppViewModel, modifier: Modifier) {
             Text("أنت بخير. توقف في مكان آمن أولاً.", fontWeight = FontWeight.Bold)
             BreathingCircle()
             state.restStops.take(3).forEach { place -> PlaceRow(place) { viewModel.choose(place) } }
+            state.position?.let { here ->
+                TextButton({ viewModel.avoidStreet(here) }) { Text("تجنّب الشارع الذي أنا فيه مستقبلاً") }
+            }
             RaisedButton("أنا جاهز للمتابعة", viewModel::resume, Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ArrowBack)
         }
     }

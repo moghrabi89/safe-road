@@ -16,6 +16,8 @@ import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.routing
+import jo.saferoad.core.AvoidOptions
+import jo.saferoad.core.withLandmarks
 import jo.saferoad.core.Graph
 import jo.saferoad.core.LatLng
 import jo.saferoad.core.PlaceIndex
@@ -64,10 +66,13 @@ fun Application.safeRoadModule(graph: Graph, places: PlaceIndex) {
 
         post("/v1/route") {
             val request = call.receive<RouteRequest>()
-            if (!request.from.isValid() || !request.to.isValid()) return@post badRequest()
+            val blocked = request.avoid.blocked
+            val valid = request.from.isValid() && request.to.isValid() &&
+                blocked.size <= MAX_BLOCKED && blocked.all { it.isValid() }
+            if (!valid) return@post badRequest()
             val result = searches.withPermit { withContext(Dispatchers.Default) { router.route(request) } }
             when (result) {
-                is RouteResult.Success -> call.respond(result.route)
+                is RouteResult.Success -> call.respond(result.route.withLandmarks(places))
                 is RouteResult.OffNetwork -> call.respond(
                     HttpStatusCode.UnprocessableEntity,
                     ApiError(if (result.isOrigin) "origin_off_network" else "destination_off_network"),
@@ -83,10 +88,12 @@ fun Application.safeRoadModule(graph: Graph, places: PlaceIndex) {
 
         get("/v1/rest-stops") {
             val near = position() ?: return@get badRequest()
-            call.respond(places.restStops(near))
+            call.respond(router.restStops(places, near, AvoidOptions(), limit = 5))
         }
     }
 }
+
+private const val MAX_BLOCKED = 100
 
 private fun LatLng.isValid() = lat in -90.0..90.0 && lon in -180.0..180.0
 

@@ -1,4 +1,5 @@
 import gzip
+import math
 import struct
 import sys
 import tempfile
@@ -64,6 +65,38 @@ class BuildDataTest(unittest.TestCase):
         nodes, edges, _, restrictions = bd.build_graph(rows)
         nodes, edges, _ = bd.largest_component(nodes, edges, restrictions)
         self.assertEqual((2, 1), (len(nodes), len(edges)))
+
+    def test_covered_passages_count_as_tunnels(self):
+        rows = [road("s", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)],
+                     road_flags=[{"values": ["is_covered"], "between": None}])]
+        self.assertTrue(bd.build_graph(rows)[1][0][4] & bd.TUNNEL)
+
+    def test_multi_step_turn_ban_keeps_the_whole_sequence(self):
+        ban = [{"sequence": [{"connector_id": "b", "segment_id": "two"},
+                             {"connector_id": "c", "segment_id": "three"}],
+                "final_heading": "forward", "when": {"heading": "forward"}}]
+        rows = [
+            road("one", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)], prohibited_transitions=ban),
+            road("two", [(35.91, 31.9), (35.91, 31.91)], [("b", 0), ("c", 1)]),
+            road("three", [(35.91, 31.91), (35.9, 31.91)], [("c", 0), ("d", 1)]),
+        ]
+        self.assertEqual([(0, 2, 4)], bd.build_graph(rows)[3])
+
+    def test_round_one_way_loop_is_a_roundabout_but_a_square_block_is_not(self):
+        def loop(count, radius):
+            nodes = [(35.9 + radius * math.cos(2 * math.pi * i / count) / 94400,
+                      31.9 + radius * math.sin(2 * math.pi * i / count) / 111195) for i in range(count)]
+            edges = [(i, (i + 1) % count, 2 * radius * math.sin(math.pi / count), 6, bd.FORWARD, 30, 0, [])
+                     for i in range(count)]
+            return bd.find_roundabouts(nodes, edges)
+
+        self.assertEqual(8, len(loop(8, 20)))
+        self.assertEqual(0, len(loop(4, 200)))
+
+    def test_mosques_and_pharmacies_keep_their_kind(self):
+        # The category names used by the source; a wrong name silently loses the places.
+        self.assertEqual("mosque", bd.REST_CATEGORIES["muslim_place_of_worship"])
+        self.assertEqual("pharmacy", bd.REST_CATEGORIES["pharmacy_and_drug_store"])
 
     def test_written_header_matches_content(self):
         nodes, edges, names, bans = bd.build_graph(

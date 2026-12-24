@@ -2,6 +2,7 @@ package jo.saferoad.core
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -39,5 +40,41 @@ class RealDataTest {
             assertTrue(calm.exposedMeters < calm.meters * 0.25, "$from -> $to mostly on unwanted roads")
             assertTrue(calm.exposures.none { it.hazard == Hazard.TUNNEL })
         }
+    }
+
+    @Test
+    fun `every kind of resting place exists in the data`() {
+        val places = File("../data/places.srp").inputStream().use(PlaceIndex::load)
+        val downtown = LatLng(31.9516, 35.9340)
+        val kinds = places.restStops(downtown, limit = 2000, radius = 8000.0).map { it.kind }.toSet()
+        assertTrue(kinds.containsAll(listOf("mosque", "pharmacy", "cafe", "fuel", "park", "hospital")), "only $kinds")
+        val stops = Router(graph).restStops(places, downtown, AvoidOptions())
+        assertEquals(3, stops.size)
+    }
+
+    /** Fixed random trips: numbers that must not get worse when the router or data change. */
+    @Test
+    fun `quality does not regress on a sample of trips`() {
+        val router = Router(graph)
+        val random = java.util.Random(42)
+        fun point() = LatLng(31.88 + random.nextDouble() * 0.17, 35.83 + random.nextDouble() * 0.15)
+        val routes = ArrayList<Route>()
+        var asked = 0
+        while (asked < 150) {
+            val from = point()
+            val to = point()
+            if (graph.snap(from, 300.0) == null || graph.snap(to, 300.0) == null) continue
+            asked++
+            (router.route(RouteRequest(from, to)) as? RouteResult.Success)?.let { routes.add(it.route) }
+        }
+        val exposed = routes.map { it.exposedMeters / it.meters }.sorted()
+        val uTurns = routes.sumOf { r -> r.steps.count { it.maneuver == Maneuver.U_TURN } }.toDouble() / routes.size
+        val tunnels = routes.count { r -> r.exposures.any { it.hazard == Hazard.TUNNEL } }
+        println("sample: routed ${routes.size}/150, exposure p50 ${exposed[75]} p90 ${exposed[135]}, u-turns $uTurns, tunnels $tunnels")
+        assertEquals(150, routes.size)
+        assertTrue(exposed[exposed.size / 2] < 0.01)
+        assertTrue(exposed[exposed.size * 9 / 10] < 0.05)
+        assertTrue(uTurns < 0.6, "too many U-turns: $uTurns")
+        assertTrue(tunnels <= 2)
     }
 }

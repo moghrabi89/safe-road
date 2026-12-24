@@ -3,13 +3,16 @@ package jo.saferoad.app.platform
 import android.content.Context
 import jo.saferoad.app.Engine
 import jo.saferoad.app.PreferencesStore
+import jo.saferoad.core.AvoidOptions
 import jo.saferoad.core.Graph
 import jo.saferoad.core.LatLng
+import jo.saferoad.core.Place
 import jo.saferoad.core.PlaceIndex
 import jo.saferoad.core.Route
 import jo.saferoad.core.RouteRequest
 import jo.saferoad.core.RouteResult
 import jo.saferoad.core.Router
+import jo.saferoad.core.withLandmarks
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -41,10 +44,16 @@ class OfflineEngine(private val context: Context) : Engine {
     override suspend fun route(request: RouteRequest): RouteResult {
         val server = PreferencesStore(context.getSharedPreferences("settings", Context.MODE_PRIVATE)).load().serverUrl
         if (server.startsWith("https://")) {
-            remoteRoute(server, request)?.let { return RouteResult.Success(it) }
+            remoteRoute(server, request)?.let { return RouteResult.Success(it.withLandmarks(places().await())) }
         }
         val local = router().await()
-        return withContext(Dispatchers.Default) { local.route(request) }
+        val index = places().await()
+        return withContext(Dispatchers.Default) {
+            when (val result = local.route(request)) {
+                is RouteResult.Success -> RouteResult.Success(result.route.withLandmarks(index))
+                else -> result
+            }
+        }
     }
 
     /** Null on any failure, so that the caller falls back to the phone. */
@@ -68,11 +77,18 @@ class OfflineEngine(private val context: Context) : Engine {
         }.getOrNull()
     }
 
+    override suspend fun hasStreet(point: LatLng): Boolean {
+        val local = router().await()
+        return withContext(Dispatchers.Default) { local.hasStreet(point) }
+    }
+
     override suspend fun search(query: String, near: LatLng?) = places().await().let { index ->
         withContext(Dispatchers.Default) { index.search(query, near) }
     }
 
-    override suspend fun restStops(near: LatLng) = places().await().let { index ->
-        withContext(Dispatchers.Default) { index.restStops(near) }
+    override suspend fun restStops(near: LatLng, avoid: AvoidOptions): List<Place> {
+        val local = router().await()
+        val index = places().await()
+        return withContext(Dispatchers.Default) { local.restStops(index, near, avoid) }
     }
 }

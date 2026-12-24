@@ -1,6 +1,7 @@
 package jo.saferoad.core
 
 import kotlin.math.abs
+import kotlin.math.sin
 
 /** Converts the edges found by the router into geometry, warnings and instructions. */
 internal class RouteBuilder(private val graph: Graph, private val model: CostModel) {
@@ -12,6 +13,8 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
         var seconds = 0.0
         var meters = 0.0
         val turnDistances = ArrayList<Double>()
+        var roundaboutStep = -1
+        var exits = 0
 
         path.forEachIndexed { index, directed ->
             val edge = directed shr 1
@@ -24,9 +27,29 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
                 turnDistances.add(0.0)
                 points.addAll(shape)
             } else {
-                maneuver(path[index - 1], directed, points, shape)?.let {
-                    turns.add(Step(it, graph.name(edge), points.size - 1, 0.0))
-                    turnDistances.add(meters)
+                val before = path[index - 1]
+                val wasRound = graph.has(before shr 1, EdgeFlag.ROUNDABOUT)
+                val isRound = graph.has(edge, EdgeFlag.ROUNDABOUT)
+                // Each way out that is passed counts as an exit.
+                if (wasRound) graph.forEachOutgoing(graph.head(before)) {
+                    if (it != before xor 1 && !graph.has(it shr 1, EdgeFlag.ROUNDABOUT)) exits++
+                }
+                when {
+                    isRound && !wasRound -> {
+                        roundaboutStep = turns.size
+                        exits = 0
+                        turns.add(Step(Maneuver.ROUNDABOUT, "", points.size - 1, 0.0))
+                        turnDistances.add(meters)
+                    }
+                    // One instruction covers the whole roundabout, completed on the way out.
+                    wasRound && roundaboutStep >= 0 -> if (!isRound) {
+                        turns[roundaboutStep] = turns[roundaboutStep].copy(street = graph.name(edge), exit = exits)
+                        roundaboutStep = -1
+                    }
+                    !wasRound -> maneuver(before, directed, points, shape)?.let {
+                        turns.add(Step(it, graph.name(edge), points.size - 1, 0.0))
+                        turnDistances.add(meters)
+                    }
                 }
                 points.addAll(shape.drop(1))
             }
@@ -69,13 +92,32 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
             return Geo.bearing(points[i], points[i + 1])
         }
 
+        fun pointAt(distance: Double): LatLng {
+            val d = distance.coerceIn(0.0, along.last())
+            var i = 0
+            while (i < points.size - 2 && along[i + 1] < d) i++
+            val span = along[i + 1] - along[i]
+            return Geo.interpolate(points[i], points[i + 1], if (span == 0.0) 0.0 else (d - along[i]) / span)
+        }
+
+        /** How far apart the road driven in and the road driven out lie, sideways. */
+        fun sideways(distance: Double): Double {
+            val into = pointAt(distance - TURN_BEFORE)
+            val out = pointAt(distance + TURN_AFTER)
+            val off = Math.toRadians(Geo.bearing(into, out) - headingAt(distance - TURN_BEFORE))
+            return abs(Geo.distance(into, out) * sin(off))
+        }
+
         var index = 1
         while (index < turns.lastIndex) {
             val at = distances[index]
             val change = (headingAt(at + TURN_AFTER) - headingAt(at - TURN_BEFORE) + 540) % 360 - 180
-            if (abs(change) > 150) {
+            // Far apart legs are two ordinary turns around a block, not a U-turn.
+            if (turns[index].maneuver != Maneuver.ROUNDABOUT && abs(change) > 150 && sideways(at) <= MEDIAN_WIDTH) {
                 turns[index] = turns[index].copy(maneuver = Maneuver.U_TURN)
-                while (index + 1 < turns.lastIndex && distances[index + 1] - at < TURN_AFTER) {
+                while (index + 1 < turns.lastIndex && distances[index + 1] - at < TURN_AFTER &&
+                    turns[index + 1].maneuver != Maneuver.ROUNDABOUT
+                ) {
                     turns[index] = turns[index].copy(street = turns[index + 1].street)
                     turns.removeAt(index + 1)
                     distances.removeAt(index + 1)
@@ -141,5 +183,6 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
     private companion object {
         const val TURN_BEFORE = 20.0
         const val TURN_AFTER = 45.0
+        const val MEDIAN_WIDTH = 30.0
     }
 }
