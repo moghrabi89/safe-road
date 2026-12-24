@@ -41,8 +41,6 @@ class AppViewModel(
         }
     }
 
-    suspend fun mapPlaces(): List<Place> = runCatching { engine.allPlaces() }.getOrDefault(emptyList())
-
     fun onQuery(query: String) {
         mutableState.update { it.copy(query = query) }
         searchJob?.cancel()

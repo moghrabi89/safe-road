@@ -5,13 +5,6 @@
   "openmaptiles": {
    "type": "vector",
    "url": "https://tiles.openfreemap.org/planet"
-  },
-  "places": {
-   "type": "geojson",
-   "data": {
-    "type": "FeatureCollection",
-    "features": []
-   }
   }
  },
  "sprite": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
@@ -1207,72 +1200,144 @@
   {
    "id": "places-main",
    "type": "symbol",
-   "source": "places",
-   "minzoom": 14,
+   "source": "openmaptiles",
+   "source-layer": "poi",
    "filter": [
-    "match",
+    "all",
     [
-     "get",
-     "kind"
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "place_of_worship",
+      "hospital",
+      "fuel",
+      "college",
+      "park",
+      "town_hall"
+     ],
+     true,
+     false
     ],
     [
-     "mosque",
-     "hospital",
-     "fuel",
-     "college",
-     "park",
-     "government"
-    ],
-    true,
-    false
+     "has",
+     "name"
+    ]
    ],
+   "minzoom": 14,
+   "paint": {
+    "text-color": [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "restaurant",
+     "#B4610A",
+     "fast_food",
+     "#B4610A",
+     "cafe",
+     "#B4610A",
+     "shop",
+     "#3F5FB8",
+     "grocery",
+     "#3F5FB8",
+     "bank",
+     "#3F5FB8",
+     "lodging",
+     "#8A4FA8",
+     "place_of_worship",
+     "#6D5446",
+     "school",
+     "#6D5446",
+     "college",
+     "#6D5446",
+     "town_hall",
+     "#6D5446",
+     "library",
+     "#6D5446",
+     "hospital",
+     "#B3372A",
+     "pharmacy",
+     "#B3372A",
+     "park",
+     "#3C7D2A",
+     "fuel",
+     "#1F6FB2",
+     "parking",
+     "#1F6FB2",
+     "#565D66"
+    ],
+    "text-halo-color": "#FFFFFF",
+    "text-halo-width": 1.8
+   },
    "layout": {
     "icon-image": [
      "match",
      [
       "get",
-      "kind"
+      "subclass"
      ],
-     "restaurant",
-     "restaurant",
-     "cafe",
-     "cafe",
-     "shop",
-     "shop",
-     "bank",
-     "bank",
-     "hotel",
-     "lodging",
-     "mosque",
+     "muslim",
      "religious_muslim",
-     "church",
+     "christian",
      "religious_christian",
-     "school",
-     "school",
-     "college",
-     "college",
-     "government",
-     "town_hall",
-     "library",
-     "library",
-     "hospital",
-     "hospital",
-     "clinic",
-     "doctors",
-     "pharmacy",
-     "pharmacy",
-     "park",
-     "park",
-     "fuel",
-     "fuel",
-     "parking",
-     "parking",
-     "dot_11"
+     [
+      "match",
+      [
+       "get",
+       "class"
+      ],
+      "restaurant",
+      "restaurant",
+      "fast_food",
+      "fast_food",
+      "cafe",
+      "cafe",
+      "shop",
+      "shop",
+      "grocery",
+      "grocery",
+      "bank",
+      "bank",
+      "lodging",
+      "lodging",
+      "place_of_worship",
+      "place_of_worship",
+      "school",
+      "school",
+      "college",
+      "college",
+      "town_hall",
+      "town_hall",
+      "library",
+      "library",
+      "hospital",
+      "hospital",
+      "pharmacy",
+      "pharmacy",
+      "park",
+      "park",
+      "fuel",
+      "fuel",
+      "parking",
+      "parking",
+      "dot_11"
+     ]
     ],
     "icon-size": 0.95,
     "text-field": [
-     "get",
-     "name"
+     "coalesce",
+     [
+      "get",
+      "name:ar"
+     ],
+     [
+      "get",
+      "name"
+     ]
     ],
     "text-font": [
      "Noto Sans Bold"
@@ -1287,144 +1352,157 @@
     "text-optional": true,
     "icon-padding": 6,
     "symbol-sort-key": [
-     "match",
-     [
-      "get",
-      "kind"
-     ],
-     [
-      "mosque",
-      "hospital",
-      "fuel",
-      "college",
-      "park",
-      "government"
-     ],
-     0,
-     1
+     "get",
+     "rank"
     ]
-   },
-   "paint": {
-    "text-color": [
-     "match",
-     [
-      "get",
-      "kind"
-     ],
-     "restaurant",
-     "#B4610A",
-     "cafe",
-     "#B4610A",
-     "shop",
-     "#3F5FB8",
-     "bank",
-     "#3F5FB8",
-     "hotel",
-     "#8A4FA8",
-     "mosque",
-     "#6D5446",
-     "church",
-     "#6D5446",
-     "school",
-     "#6D5446",
-     "college",
-     "#6D5446",
-     "government",
-     "#6D5446",
-     "library",
-     "#6D5446",
-     "hospital",
-     "#B3372A",
-     "clinic",
-     "#B3372A",
-     "pharmacy",
-     "#B3372A",
-     "park",
-     "#3C7D2A",
-     "fuel",
-     "#1F6FB2",
-     "parking",
-     "#1F6FB2",
-     "#565D66"
-    ],
-    "text-halo-color": "#FFFFFF",
-    "text-halo-width": 1.8
    }
   },
   {
    "id": "places-near",
    "type": "symbol",
-   "source": "places",
-   "minzoom": 15.5,
+   "source": "openmaptiles",
+   "source-layer": "poi",
    "filter": [
-    "match",
+    "all",
     [
-     "get",
-     "kind"
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
+      "restaurant",
+      "fast_food",
+      "cafe",
+      "shop",
+      "grocery",
+      "bank",
+      "lodging",
+      "school",
+      "library",
+      "pharmacy",
+      "parking"
+     ],
+     true,
+     false
     ],
     [
-     "restaurant",
-     "cafe",
-     "shop",
-     "bank",
-     "hotel",
-     "church",
-     "school",
-     "library",
-     "clinic",
-     "pharmacy",
-     "parking"
-    ],
-    true,
-    false
+     "has",
+     "name"
+    ]
    ],
+   "minzoom": 15.5,
+   "paint": {
+    "text-color": [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     "restaurant",
+     "#B4610A",
+     "fast_food",
+     "#B4610A",
+     "cafe",
+     "#B4610A",
+     "shop",
+     "#3F5FB8",
+     "grocery",
+     "#3F5FB8",
+     "bank",
+     "#3F5FB8",
+     "lodging",
+     "#8A4FA8",
+     "place_of_worship",
+     "#6D5446",
+     "school",
+     "#6D5446",
+     "college",
+     "#6D5446",
+     "town_hall",
+     "#6D5446",
+     "library",
+     "#6D5446",
+     "hospital",
+     "#B3372A",
+     "pharmacy",
+     "#B3372A",
+     "park",
+     "#3C7D2A",
+     "fuel",
+     "#1F6FB2",
+     "parking",
+     "#1F6FB2",
+     "#565D66"
+    ],
+    "text-halo-color": "#FFFFFF",
+    "text-halo-width": 1.8
+   },
    "layout": {
     "icon-image": [
      "match",
      [
       "get",
-      "kind"
+      "subclass"
      ],
-     "restaurant",
-     "restaurant",
-     "cafe",
-     "cafe",
-     "shop",
-     "shop",
-     "bank",
-     "bank",
-     "hotel",
-     "lodging",
-     "mosque",
+     "muslim",
      "religious_muslim",
-     "church",
+     "christian",
      "religious_christian",
-     "school",
-     "school",
-     "college",
-     "college",
-     "government",
-     "town_hall",
-     "library",
-     "library",
-     "hospital",
-     "hospital",
-     "clinic",
-     "doctors",
-     "pharmacy",
-     "pharmacy",
-     "park",
-     "park",
-     "fuel",
-     "fuel",
-     "parking",
-     "parking",
-     "dot_11"
+     [
+      "match",
+      [
+       "get",
+       "class"
+      ],
+      "restaurant",
+      "restaurant",
+      "fast_food",
+      "fast_food",
+      "cafe",
+      "cafe",
+      "shop",
+      "shop",
+      "grocery",
+      "grocery",
+      "bank",
+      "bank",
+      "lodging",
+      "lodging",
+      "place_of_worship",
+      "place_of_worship",
+      "school",
+      "school",
+      "college",
+      "college",
+      "town_hall",
+      "town_hall",
+      "library",
+      "library",
+      "hospital",
+      "hospital",
+      "pharmacy",
+      "pharmacy",
+      "park",
+      "park",
+      "fuel",
+      "fuel",
+      "parking",
+      "parking",
+      "dot_11"
+     ]
     ],
     "icon-size": 0.95,
     "text-field": [
-     "get",
-     "name"
+     "coalesce",
+     [
+      "get",
+      "name:ar"
+     ],
+     [
+      "get",
+      "name"
+     ]
     ],
     "text-font": [
      "Noto Sans Bold"
@@ -1439,68 +1517,9 @@
     "text-optional": true,
     "icon-padding": 6,
     "symbol-sort-key": [
-     "match",
-     [
-      "get",
-      "kind"
-     ],
-     [
-      "mosque",
-      "hospital",
-      "fuel",
-      "college",
-      "park",
-      "government"
-     ],
-     0,
-     1
+     "get",
+     "rank"
     ]
-   },
-   "paint": {
-    "text-color": [
-     "match",
-     [
-      "get",
-      "kind"
-     ],
-     "restaurant",
-     "#B4610A",
-     "cafe",
-     "#B4610A",
-     "shop",
-     "#3F5FB8",
-     "bank",
-     "#3F5FB8",
-     "hotel",
-     "#8A4FA8",
-     "mosque",
-     "#6D5446",
-     "church",
-     "#6D5446",
-     "school",
-     "#6D5446",
-     "college",
-     "#6D5446",
-     "government",
-     "#6D5446",
-     "library",
-     "#6D5446",
-     "hospital",
-     "#B3372A",
-     "clinic",
-     "#B3372A",
-     "pharmacy",
-     "#B3372A",
-     "park",
-     "#3C7D2A",
-     "fuel",
-     "#1F6FB2",
-     "parking",
-     "#1F6FB2",
-     "#565D66"
-    ],
-    "text-halo-color": "#FFFFFF",
-    "text-halo-width": 1.8
    }
   }
  ]

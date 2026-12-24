@@ -39,36 +39,34 @@ ROADS = [  # id, classes, width stops, fill, casing
     ("highway", ("trunk", "motorway"), (6, 1.2, 16, 16, 19, 54), HIGHWAY, HIGHWAY_CASING),
 ]
 
-# Kind of place (as stored by build_data.py): icon in the sprite and label colour.
+# OpenStreetMap place class: icon in the sprite and label colour. The names come from the
+# map tiles, which volunteers survey; the business list bundled for search is far less reliable.
 PLACES = {
-    "restaurant": ("restaurant", "#B4610A"), "cafe": ("cafe", "#B4610A"),
-    "shop": ("shop", "#3F5FB8"), "bank": ("bank", "#3F5FB8"), "hotel": ("lodging", "#8A4FA8"),
-    "mosque": ("religious_muslim", "#6D5446"), "church": ("religious_christian", "#6D5446"),
+    "restaurant": ("restaurant", "#B4610A"), "fast_food": ("fast_food", "#B4610A"), "cafe": ("cafe", "#B4610A"),
+    "shop": ("shop", "#3F5FB8"), "grocery": ("grocery", "#3F5FB8"), "bank": ("bank", "#3F5FB8"),
+    "lodging": ("lodging", "#8A4FA8"), "place_of_worship": ("place_of_worship", "#6D5446"),
     "school": ("school", "#6D5446"), "college": ("college", "#6D5446"),
-    "government": ("town_hall", "#6D5446"), "library": ("library", "#6D5446"),
-    "hospital": ("hospital", "#B3372A"), "clinic": ("doctors", "#B3372A"),
-    "pharmacy": ("pharmacy", "#B3372A"), "park": ("park", "#3C7D2A"),
-    "fuel": ("fuel", "#1F6FB2"), "parking": ("parking", "#1F6FB2"),
+    "town_hall": ("town_hall", "#6D5446"), "library": ("library", "#6D5446"),
+    "hospital": ("hospital", "#B3372A"), "pharmacy": ("pharmacy", "#B3372A"),
+    "park": ("park", "#3C7D2A"), "fuel": ("fuel", "#1F6FB2"), "parking": ("parking", "#1F6FB2"),
 }
-EARLY = ["mosque", "hospital", "fuel", "college", "park", "government"]
+EARLY = ["place_of_worship", "hospital", "fuel", "college", "park", "town_hall"]
 
 
-def by_kind(index, default):
+def by_class(index, default):
     pairs = [value for kind, look in PLACES.items() for value in (kind, look[index])]
-    return ["match", ["get", "kind"], *pairs, default]
+    return ["match", ["get", "class"], *pairs, default]
 
 
-def place_layer(id, kinds, minzoom):
-    return {
-        "id": id, "type": "symbol", "source": "places", "minzoom": minzoom,
-        "filter": ["match", ["get", "kind"], kinds, True, False],
-        "layout": {"icon-image": by_kind(0, "dot_11"), "icon-size": 0.95,
-                   "text-field": ["get", "name"], "text-font": BOLD, "text-size": 11.5,
-                   "text-anchor": "top", "text-offset": [0, 1.0], "text-max-width": 8,
-                   "text-optional": True, "icon-padding": 6,
-                   "symbol-sort-key": ["match", ["get", "kind"], EARLY, 0, 1]},
-        "paint": {"text-color": by_kind(1, INK), "text-halo-color": "#FFFFFF", "text-halo-width": 1.8},
-    }
+def place_layer(id, classes_shown, minzoom):
+    # Muslim places of worship get the crescent rather than the generic symbol.
+    icon = ["match", ["get", "subclass"], "muslim", "religious_muslim", "christian", "religious_christian",
+            by_class(0, "dot_11")]
+    return layer(id, "symbol", "poi", ["all", classes(*classes_shown), ["has", "name"]], minzoom,
+                 {"text-color": by_class(1, INK), "text-halo-color": "#FFFFFF", "text-halo-width": 1.8},
+                 {"icon-image": icon, "icon-size": 0.95, "text-field": NAME, "text-font": BOLD,
+                  "text-size": 11.5, "text-anchor": "top", "text-offset": [0, 1.0], "text-max-width": 8,
+                  "text-optional": True, "icon-padding": 6, "symbol-sort-key": ["get", "rank"]})
 
 
 def style():
@@ -131,8 +129,6 @@ def style():
         "name": "Safe Road Soft",
         "sources": {
             "openmaptiles": {"type": "vector", "url": "https://tiles.openfreemap.org/planet"},
-            # Filled by the app with the places it ships, which cover Jordan far better.
-            "places": {"type": "geojson", "data": {"type": "FeatureCollection", "features": []}},
         },
         "sprite": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
         "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",

@@ -1,4 +1,4 @@
-"""Turn the raw Overture extract into the two compact files used by the app and server.
+"""Turn the OpenStreetMap download (fetch_osm.py) into the two compact files used by the app and server.
 
 jordan.srg     gzipped binary routing graph (format: docs/DATA_FORMAT.md)
 places.srp  gzipped tab separated search index
@@ -12,11 +12,11 @@ import struct
 from pathlib import Path
 
 import numpy as np
-import pyarrow.parquet as pq
-import shapely
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
+
+import osm
 
 MAGIC = b"SRG2"
 
@@ -28,9 +28,6 @@ CLASSES = {
 DEFAULT_SPEED = {0: 100, 1: 80, 2: 60, 3: 50, 4: 40, 5: 35, 6: 30, 7: 15, 8: 15, 9: 15, 10: 20}
 
 FORWARD, BACKWARD, TUNNEL, BRIDGE, LINK, UNPAVED, ROUNDABOUT = 1, 2, 4, 8, 16, 32, 64
-CLOSED_FLAGS = {"is_under_construction", "is_abandoned", "is_indoor"}
-CAR_MODES = {"motor_vehicle", "car", "vehicle"}
-UNPAVED_SURFACES = {"unpaved", "gravel", "dirt"}
 
 ARABIC = re.compile(r"[\u0600-\u06FF]")
 
@@ -60,17 +57,11 @@ def haversine(lon1, lat1, lon2, lat2):
 
 def arabic_name(names):
     """Prefer the Arabic name, fall back to whatever the primary name is."""
-    if not names:
-        return ""
-    common = dict(names.get("common") or [])
-    return clean(common.get("ar") or names.get("primary") or "")
+    return clean(names.get("ar") or names.get("primary") or "")
 
 
 def other_name(names, chosen):
-    if not names:
-        return ""
-    common = dict(names.get("common") or [])
-    for candidate in (common.get("en"), names.get("primary")):
+    for candidate in (names.get("en"), names.get("primary")):
         if candidate and clean(candidate) != chosen:
             return clean(candidate)
     return ""
@@ -80,148 +71,80 @@ def clean(text):
     return " ".join(text.split())[:120]
 
 
-def overlaps(rule, start, end):
-    """Does a linearly referenced rule touch the [start, end] part of a segment?"""
-    between = rule.get("between")
-    if not between:
-        return True
-    return between[0] < end - 1e-9 and between[1] > start + 1e-9
-
-
-def direction_bits(access_restrictions, start, end):
-    """Which travel directions a private car may use."""
-    allowed = FORWARD | BACKWARD
-    rules = [r for r in access_restrictions or [] if overlaps(r, start, end)]
-    # Denials first, then explicit permissions override them.
-    for wanted in ("denied", "allowed"):
-        for rule in rules:
-            kind = rule.get("access_type")
-            if (kind == "denied") != (wanted == "denied"):
-                continue
-            when = rule.get("when") or {}
-            modes = set(when.get("mode") or [])
-            if modes and not modes & CAR_MODES:
-                continue
-            # Time windows, vehicle dimensions and private-only permissions are not granted.
-            if wanted == "allowed" and (when.get("during") or when.get("recognized")
-                                        or when.get("using") or when.get("vehicle")):
-                continue
-            if wanted == "denied" and (when.get("during") or when.get("vehicle")):
-                continue
-            heading = when.get("heading")
-            bits = {"forward": FORWARD, "backward": BACKWARD}.get(heading, FORWARD | BACKWARD)
-            allowed = allowed & ~bits if wanted == "denied" else allowed | bits
-    return allowed
-
-
-def road_bits(row, start, end):
-    """Flags of one piece of a segment, or None when the piece is not drivable."""
-    bits = 0
-    for rule in row["road_flags"] or []:
-        if not overlaps(rule, start, end):
-            continue
-        values = set(rule.get("values") or [])
-        if values & CLOSED_FLAGS:
-            return None
-        # Covered passages feel as enclosed as tunnels, so they are treated alike.
-        bits |= TUNNEL if values & {"is_tunnel", "is_covered"} else 0
-        bits |= BRIDGE if "is_bridge" in values else 0
-        bits |= LINK if "is_link" in values else 0
-    for rule in row["road_surface"] or []:
-        if overlaps(rule, start, end) and rule.get("value") in UNPAVED_SURFACES:
-            bits |= UNPAVED
-    directions = direction_bits(row["access_restrictions"], start, end)
-    return bits | directions if directions else None
-
-
 def speed_of(row, road_class):
-    for rule in row["speed_limits"] or []:
-        limit = rule.get("max_speed")
-        if limit and limit.get("value"):
-            value = limit["value"] * (1.609 if limit.get("unit") == "mph" else 1)
-            # Drivers rarely hold the legal limit inside towns.
-            return max(10, min(120, round(value * 0.85)))
+    if limit := row["speed_limit"]:
+        # Drivers rarely hold the legal limit inside towns.
+        return max(10, min(120, round(limit * 0.85)))
     return DEFAULT_SPEED[road_class]
 
 
-def split_segment(coords, connectors):
-    """Cut a polyline at its connectors. Yields (from_id, to_id, start, end, points)."""
-    lengths = [0.0]
-    for (x1, y1), (x2, y2) in zip(coords, coords[1:]):
-        lengths.append(lengths[-1] + haversine(x1, y1, x2, y2))
-    total = lengths[-1]
-    if total <= 0:
-        return
-
-    def point_at(distance):
-        for i in range(1, len(coords)):
-            if lengths[i] >= distance:
-                span = lengths[i] - lengths[i - 1]
-                t = 0 if span == 0 else (distance - lengths[i - 1]) / span
-                (x1, y1), (x2, y2) = coords[i - 1], coords[i]
-                return (x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)
-        return coords[-1]
-
-    ordered = sorted(connectors, key=lambda c: c["at"])
-    for a, b in zip(ordered, ordered[1:]):
-        start, end = a["at"] * total, b["at"] * total
-        inner = [p for p, d in zip(coords, lengths) if start + 0.05 < d < end - 0.05]
-        yield a["connector_id"], b["connector_id"], a["at"], b["at"], [point_at(start), *inner, point_at(end)]
+def road_bits(row):
+    """Flags of a way, or None when a car may not use it."""
+    bits = (FORWARD if row["forward"] else 0) | (BACKWARD if row["backward"] else 0)
+    if not bits:
+        return None
+    for key, flag in (("tunnel", TUNNEL), ("bridge", BRIDGE), ("link", LINK),
+                      ("unpaved", UNPAVED), ("roundabout", ROUNDABOUT)):
+        bits |= flag if row[key] else 0
+    return bits
 
 
-def build_graph(rows):
-    """rows: iterable of road dicts. Returns nodes, edges, names and turn restrictions."""
+def build_graph(rows, restrictions=()):
+    """rows: road dicts from osm.road_rows. Returns nodes, edges, names and turn restrictions."""
     node_ids, nodes = {}, []
     names, name_ids = [""], {"": 0}
-    edges, pieces, pending = [], {}, []
+    edges, pieces = [], {}
 
-    def node(connector, point):
-        if connector not in node_ids:
-            node_ids[connector] = len(nodes)
+    def node(osm_id, point):
+        if osm_id not in node_ids:
+            node_ids[osm_id] = len(nodes)
             nodes.append(point)
-        return node_ids[connector]
+        return node_ids[osm_id]
 
     for row in rows:
         road_class = CLASSES.get(row["class"])
-        if road_class is None or not row["connectors"]:
+        bits = road_bits(row)
+        if road_class is None or bits is None:
             continue
         name = arabic_name(row["names"])
         if name not in name_ids:
             name_ids[name] = len(names)
             names.append(name)
-        coords = list(shapely.from_wkb(row["geometry"]).coords)
-        for a, b, start, end, points in split_segment(coords, row["connectors"]):
-            bits = road_bits(row, start, end)
-            if bits is None:
-                continue
-            u, v = node(a, points[0]), node(b, points[-1])
+        speed = speed_of(row, road_class)
+        for i, j in zip(row["junctions"], row["junctions"][1:]):
+            points = row["coords"][i:j + 1]
+            a, b = row["nodes"][i], row["nodes"][j]
             length = sum(haversine(*p, *q) for p, q in zip(points, points[1:]))
             pieces.setdefault(row["id"], []).append((len(edges), a, b))
-            edges.append((u, v, length, road_class, bits, speed_of(row, road_class),
+            edges.append((node(a, points[0]), node(b, points[-1]), length, road_class, bits, speed,
                           name_ids[name], points[1:-1]))
-        for rule in row["prohibited_transitions"] or []:
-            pending.append((row["id"], rule))
 
-    return nodes, edges, names, resolve_restrictions(pieces, pending)
+    return nodes, edges, names, resolve_restrictions(edges, pieces, restrictions)
 
 
-def resolve_restrictions(pieces, pending):
-    """Map segment level turn bans onto sequences of directed edges (edge * 2 + reversed)."""
-    # For every segment: the pieces that start at a connector, in travel direction.
+def resolve_restrictions(edges, pieces, restrictions):
+    """Map OpenStreetMap turn restrictions onto sequences of directed edges (edge * 2 + reversed)."""
+    # Every directed edge a car may leave a junction by.
     leaving = {}
-    for segment_id, parts in pieces.items():
-        table = leaving.setdefault(segment_id, {})
+    for parts in pieces.values():
         for edge, a, b in parts:
-            table.setdefault(a, []).append((edge * 2, b))
-            table.setdefault(b, []).append((edge * 2 + 1, a))
+            if edges[edge][4] & FORWARD:
+                leaving.setdefault(a, []).append((edge * 2, b))
+            if edges[edge][4] & BACKWARD:
+                leaving.setdefault(b, []).append((edge * 2 + 1, a))
 
-    def walk(segment_id, start, goal):
-        """Directed pieces of one segment leading from connector start to connector goal."""
+    def ends_of(way):
+        parts = pieces.get(way, [])
+        return {n for _, a, b in parts for n in (a, b)}
+
+    def walk(way, start, goal):
+        """Directed pieces of one way leading from junction start to junction goal."""
+        own = {e for e, _, _ in pieces.get(way, [])}
         for direction in (0, 1):
             path, at, seen = [], start, set()
             while at != goal and at not in seen:
                 seen.add(at)
-                step = [s for s in leaving.get(segment_id, {}).get(at, []) if s[0] % 2 == direction]
+                step = [s for s in leaving.get(at, []) if s[0] // 2 in own and s[0] % 2 == direction]
                 if not step:
                     break
                 path.append(step[0][0])
@@ -231,72 +154,50 @@ def resolve_restrictions(pieces, pending):
         return None
 
     banned = set()
-    for segment_id, rule in pending:
-        sequence = rule.get("sequence") or []
-        when = rule.get("when") or {}
-        if not sequence or when.get("during") or when.get("mode") or when.get("vehicle"):
-            continue  # time and vehicle dependent bans are not modelled
-        first = sequence[0]["connector_id"]
-        arrivals = []
-        for edge, a, b in pieces.get(segment_id, []):
-            if b == first and when.get("heading") != "backward":
-                arrivals.append(edge * 2)
-            if a == first and when.get("heading") != "forward":
-                arrivals.append(edge * 2 + 1)
-
+    for kind, source, via, target in restrictions:
         middle = []
-        for current, following in zip(sequence, sequence[1:]):
-            part = walk(current["segment_id"], current["connector_id"], following["connector_id"])
-            if part is None:
-                break
-            middle += part
+        if via[0][0] == "node":
+            first = last = via[0][1]
         else:
-            last = sequence[-1]
-            departures = []
-            for edge, a, b in pieces.get(last["segment_id"], []):
-                if a == last["connector_id"] and rule.get("final_heading") != "backward":
-                    departures.append(edge * 2)
-                if b == last["connector_id"] and rule.get("final_heading") != "forward":
-                    departures.append(edge * 2 + 1)
-            banned.update((i, *middle, o) for i in arrivals for o in departures)
+            # Via ways: find where each one joins the next, from the source to the target.
+            at = next(iter(ends_of(source) & ends_of(via[0][1])), None)
+            first = at
+            following = [ref for _, ref in via[1:]] + [target]
+            for (_, way), after in zip(via, following):
+                joint = next((n for n in ends_of(way) & ends_of(after) if n != at), None)
+                part = None if at is None or joint is None else walk(way, at, joint)
+                if part is None:
+                    at = None
+                    break
+                middle += part
+                at = joint
+            last = at
+            if first is None or last is None:
+                continue
+
+        def arriving(way):
+            return [edge * 2 + (a == first) for edge, a, b in pieces.get(way, []) if first in (a, b)]
+
+        def departing(way):
+            return [edge * 2 + (b == last) for edge, a, b in pieces.get(way, []) if last in (a, b)]
+
+        targets = departing(target)
+        if not targets:
+            continue
+        if kind == "only":
+            banned_out = [d for d, _ in leaving.get(last, []) if d not in targets]
+        else:
+            banned_out = targets
+        for i in arriving(source):
+            for out in banned_out:
+                # Going back the way one came is judged only when the ban names that way.
+                if out == i ^ 1 and source != target:
+                    continue
+                # "No U turn" on a single way must not also ban driving straight on.
+                if kind == "no" and source == target and not middle and out != i ^ 1:
+                    continue
+                banned.add((i, *middle, out))
     return sorted(banned)
-
-
-def find_roundabouts(nodes, edges):
-    """Indices of edges forming small, round, one way loops (the data does not tag them)."""
-    one_way = [i for i, e in enumerate(edges) if (e[4] & (FORWARD | BACKWARD)) in (FORWARD, BACKWARD)]
-    if not one_way:
-        return set()
-    ends = [(edges[i][0], edges[i][1]) if edges[i][4] & FORWARD else (edges[i][1], edges[i][0])
-            for i in one_way]
-    # Only short edges can belong to a roundabout.
-    short = [(i, u, v) for i, (u, v) in zip(one_way, ends) if edges[i][2] < 120]
-    if not short:
-        return set()
-    matrix = coo_matrix((np.ones(len(short)), ([u for _, u, _ in short], [v for _, _, v in short])),
-                        shape=(len(nodes), len(nodes)))
-    _, labels = connected_components(matrix, directed=True, connection="strong")
-    loops = {}
-    for i, u, v in short:
-        if labels[u] == labels[v]:
-            loops.setdefault(labels[u], []).append(i)
-
-    found = set()
-    for members in loops.values():
-        points = []
-        for i in members:
-            u, v, *_, inner = edges[i]
-            points += [nodes[u], *inner, nodes[v]]
-        lon, lat = np.array(points).T
-        x = (lon - lon.mean()) * 111195 * math.cos(math.radians(lat.mean()))
-        y = (lat - lat.mean()) * 111195
-        radius = np.hypot(x, y)
-        length = sum(edges[i][2] for i in members)
-        # A circle: every point about as far from the centre, and length close to 2 pi r.
-        if (4 < radius.mean() < 80 and radius.std() < 0.22 * radius.mean()
-                and 0.8 < length / (2 * math.pi * radius.mean()) < 1.25):
-            found.update(members)
-    return found
 
 
 def largest_component(nodes, edges, restrictions):
@@ -350,29 +251,25 @@ def write_graph(path, nodes, edges, names, restrictions):
         stream.write(out)
 
 
-def build_places(raw, nodes, edges, names):
+def build_places(localities, places, nodes, edges, names):
     """Rows of (name, alternative name, kind, lat, lon, area)."""
-    localities = []
-    for row in pq.read_table(raw / "divisions.parquet").to_pylist():
-        name = arabic_name(row["names"])
-        if name and row["subtype"] in {"locality", "neighborhood", "macrohood", "microhood"}:
-            point = shapely.from_wkb(row["geometry"])
-            localities.append((name, other_name(row["names"], name), point.y, point.x))
-    tree = cKDTree([(lat, lon) for _, _, lat, lon in localities])
+    towns = []
+    for row in localities:
+        if name := arabic_name(row["names"]):
+            towns.append((name, other_name(row["names"], name), row["lat"], row["lon"]))
+    tree = cKDTree([(lat, lon) for _, _, lat, lon in towns])
 
     def area_of(lat, lon):
-        return localities[tree.query((lat, lon))[1]][0]
+        return towns[tree.query((lat, lon))[1]][0]
 
-    rows = [(name, alt, "locality", lat, lon, "") for name, alt, lat, lon in localities]
+    rows = [(name, alt, "locality", lat, lon, "") for name, alt, lat, lon in towns]
 
-    for row in pq.read_table(raw / "places.parquet").to_pylist():
+    for row in places:
         name = arabic_name(row["names"])
-        if not name or row["operating_status"] == "permanently_closed":
-            continue
-        point = shapely.from_wkb(row["geometry"])
-        kind = REST_CATEGORIES.get(row["basic_category"], "poi")
-        rows.append((name, other_name(row["names"], name), kind, point.y, point.x,
-                     area_of(point.y, point.x)))
+        if name:
+            lat, lon = row["lat"], row["lon"]
+            rows.append((name, other_name(row["names"], name), REST_CATEGORIES.get(row["category"], "poi"),
+                         lat, lon, area_of(lat, lon)))
 
     streets = {}
     for u, v, _, _, _, _, name, _ in edges:
@@ -396,18 +293,17 @@ def main() -> None:
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    table = pq.read_table(args.raw / "roads.parquet")
-    rows = (row for batch in table.to_batches(20000) for row in batch.to_pylist())
-    nodes, edges, names, restrictions = build_graph(rows)
+    rows = osm.road_rows(osm.load(args.raw / "roads.json"))
+    bans = osm.turn_restrictions(osm.load(args.raw / "restrictions.json"))
+    nodes, edges, names, restrictions = build_graph(rows, bans)
     nodes, edges, restrictions = largest_component(nodes, edges, restrictions)
-    roundabouts = find_roundabouts(nodes, edges)
-    edges = [e[:4] + (e[4] | ROUNDABOUT,) + e[5:] if i in roundabouts else e for i, e in enumerate(edges)]
     write_graph(args.out / "jordan.srg", nodes, edges, names, restrictions)
     print(f"graph: {len(nodes)} nodes, {len(edges)} edges, {len(restrictions)} turn bans, "
           f"{sum(bool(e[4] & TUNNEL) for e in edges)} tunnel or covered edges, "
-          f"{len(roundabouts)} roundabout edges, {sum(len(b) > 2 for b in restrictions)} multi step bans")
+          f"{sum(bool(e[4] & ROUNDABOUT) for e in edges)} roundabout edges, {sum(len(b) > 2 for b in restrictions)} multi step bans")
 
-    places = build_places(args.raw, nodes, edges, names)
+    localities, found = osm.place_rows(osm.load(args.raw / "places.json"))
+    places = build_places(localities, found, nodes, edges, names)
     write_places(args.out / "places.srp", places)
     print(f"places: {len(places)}")
 

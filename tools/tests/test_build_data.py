@@ -1,106 +1,101 @@
 import gzip
-import math
 import struct
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-import shapely
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build_data as bd  # noqa: E402
+import osm  # noqa: E402
+
+# A small street grid: node id -> (lon, lat).
+NODES = {1: (35.90, 31.90), 2: (35.91, 31.90), 3: (35.92, 31.90),
+         4: (35.91, 31.91), 5: (35.90, 31.91), 6: (35.91, 31.89)}
 
 
-def road(segment_id, coords, connectors, road_class="residential", **extra):
-    return {
-        "id": segment_id, "class": road_class, "names": None,
-        "geometry": shapely.to_wkb(shapely.LineString(coords)),
-        "connectors": [{"connector_id": c, "at": at} for c, at in connectors],
-        "road_surface": None, "road_flags": None, "access_restrictions": None,
-        "speed_limits": None, "prohibited_transitions": None, **extra,
-    }
+def rows(*ways):
+    """ways: (id, node ids, tags) as Overpass would return them."""
+    elements = [{"type": "node", "id": i, "lon": x, "lat": y} for i, (x, y) in NODES.items()]
+    elements += [{"type": "way", "id": i, "nodes": n, "tags": {"highway": "residential"} | t}
+                 for i, n, t in ways]
+    return osm.road_rows(elements)
+
+
+def restriction(kind, source, via, target):
+    members = [{"role": "from", "type": "way", "ref": source}]
+    members += [{"role": "via", "type": t, "ref": r} for t, r in via]
+    members += [{"role": "to", "type": "way", "ref": target}]
+    return osm.turn_restrictions([{"type": "relation", "tags": {"restriction": kind}, "members": members}])
 
 
 class BuildDataTest(unittest.TestCase):
-    def test_segment_is_split_at_connectors_and_flags_follow_the_piece(self):
-        rows = [road("s", [(35.9, 31.9), (35.92, 31.9)], [("a", 0), ("b", 0.5), ("c", 1)],
-                     road_flags=[{"values": ["is_tunnel"], "between": [0.6, 0.9]}])]
-        nodes, edges, _, _ = bd.build_graph(rows)
-        self.assertEqual(3, len(nodes))
-        self.assertEqual([False, True], [bool(e[4] & bd.TUNNEL) for e in edges])
+    def test_ways_are_cut_where_they_meet(self):
+        nodes, edges, _, _ = bd.build_graph(rows((10, [1, 2, 3], {}), (11, [2, 4], {"tunnel": "yes"})))
+        self.assertEqual(4, len(nodes))
+        self.assertEqual([False, False, True], [bool(e[4] & bd.TUNNEL) for e in edges])
         self.assertAlmostEqual(944, edges[0][2], delta=5)
 
-    def test_one_way_and_mode_specific_denials(self):
-        backward = [{"access_type": "denied", "when": {"heading": "backward"}, "between": None}]
-        self.assertEqual(bd.FORWARD, bd.direction_bits(backward, 0, 1))
-        walkers = [{"access_type": "denied", "when": {"mode": ["foot"]}, "between": None}]
-        self.assertEqual(bd.FORWARD | bd.BACKWARD, bd.direction_bits(walkers, 0, 1))
-        closed = [{"access_type": "denied", "when": None, "between": None}]
-        self.assertEqual(0, bd.direction_bits(closed, 0, 1))
+    def test_one_way_and_access_tags(self):
+        both = {"highway": "residential"}
+        self.assertEqual((True, True), osm.directions(both))
+        self.assertEqual((True, False), osm.directions(both | {"oneway": "yes"}))
+        self.assertEqual((False, True), osm.directions(both | {"oneway": "-1"}))
+        self.assertEqual((True, False), osm.directions(both | {"junction": "roundabout"}))
+        self.assertEqual((False, False), osm.directions(both | {"access": "private"}))
+        self.assertEqual((True, True), osm.directions(both | {"access": "no", "motor_vehicle": "yes"}))
 
-    def test_roads_under_construction_and_footways_are_skipped(self):
-        rows = [
-            road("s", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)],
-                 road_flags=[{"values": ["is_under_construction"], "between": None}]),
-            road("f", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)], road_class="footway"),
-        ]
-        self.assertEqual([], bd.build_graph(rows)[1])
+    def test_footways_and_closed_roads_are_skipped(self):
+        ways = rows((10, [1, 2], {"highway": "footway"}), (11, [2, 3], {"access": "no"}))
+        self.assertEqual([], bd.build_graph(ways)[1])
 
-    def test_turn_ban_maps_to_directed_edges(self):
-        ban = [{"sequence": [{"connector_id": "b", "segment_id": "two"}],
-                "final_heading": "forward", "when": {"heading": "forward"}}]
-        rows = [
-            road("one", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)], prohibited_transitions=ban),
-            road("two", [(35.91, 31.9), (35.91, 31.91)], [("b", 0), ("c", 1)]),
-        ]
-        self.assertEqual([(0, 2)], bd.build_graph(rows)[3])
+    def test_covered_passages_count_as_tunnels_and_roundabouts_are_tagged(self):
+        edges = bd.build_graph(rows((10, [1, 2], {"covered": "yes", "junction": "roundabout"})))[1]
+        self.assertTrue(edges[0][4] & bd.TUNNEL)
+        self.assertTrue(edges[0][4] & bd.ROUNDABOUT)
+
+    def test_no_turn_maps_to_directed_edges(self):
+        ways = rows((10, [1, 2], {}), (11, [2, 4], {}))
+        bans = restriction("no_left_turn", 10, [("node", 2)], 11)
+        self.assertEqual([(0, 2)], bd.build_graph(ways, bans)[3])
+
+    def test_only_turn_bans_every_other_exit(self):
+        ways = rows((10, [1, 2], {}), (11, [2, 4], {}), (12, [2, 3], {}), (13, [2, 6], {}))
+        bans = restriction("only_straight_on", 10, [("node", 2)], 12)
+        self.assertEqual([(0, 2), (0, 6)], bd.build_graph(ways, bans)[3])
+
+    def test_no_u_turn_on_a_way_keeps_straight_on(self):
+        ways = rows((10, [1, 2, 3], {}), (11, [2, 4], {}))
+        bans = restriction("no_u_turn", 10, [("node", 2)], 10)
+        banned = bd.build_graph(ways, bans)[3]
+        self.assertIn((0, 1), banned)
+        self.assertNotIn((0, 2), banned)
+
+    def test_ban_through_a_via_way_keeps_the_whole_sequence(self):
+        ways = rows((10, [1, 2], {}), (11, [2, 4], {}), (12, [4, 5], {}))
+        bans = restriction("no_u_turn", 10, [("way", 11)], 12)
+        self.assertEqual([(0, 2, 4)], bd.build_graph(ways, bans)[3])
 
     def test_dead_one_way_traps_are_removed(self):
-        one_way = [{"access_type": "denied", "when": {"heading": "backward"}, "between": None}]
-        rows = [
-            road("main", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)]),
-            road("trap", [(35.91, 31.9), (35.92, 31.9)], [("b", 0), ("c", 1)], access_restrictions=one_way),
-        ]
-        nodes, edges, _, restrictions = bd.build_graph(rows)
+        ways = rows((10, [1, 2], {}), (11, [2, 3], {"oneway": "yes"}))
+        nodes, edges, _, restrictions = bd.build_graph(ways)
         nodes, edges, _ = bd.largest_component(nodes, edges, restrictions)
         self.assertEqual((2, 1), (len(nodes), len(edges)))
 
-    def test_covered_passages_count_as_tunnels(self):
-        rows = [road("s", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)],
-                     road_flags=[{"values": ["is_covered"], "between": None}])]
-        self.assertTrue(bd.build_graph(rows)[1][0][4] & bd.TUNNEL)
-
-    def test_multi_step_turn_ban_keeps_the_whole_sequence(self):
-        ban = [{"sequence": [{"connector_id": "b", "segment_id": "two"},
-                             {"connector_id": "c", "segment_id": "three"}],
-                "final_heading": "forward", "when": {"heading": "forward"}}]
-        rows = [
-            road("one", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)], prohibited_transitions=ban),
-            road("two", [(35.91, 31.9), (35.91, 31.91)], [("b", 0), ("c", 1)]),
-            road("three", [(35.91, 31.91), (35.9, 31.91)], [("c", 0), ("d", 1)]),
-        ]
-        self.assertEqual([(0, 2, 4)], bd.build_graph(rows)[3])
-
-    def test_round_one_way_loop_is_a_roundabout_but_a_square_block_is_not(self):
-        def loop(count, radius):
-            nodes = [(35.9 + radius * math.cos(2 * math.pi * i / count) / 94400,
-                      31.9 + radius * math.sin(2 * math.pi * i / count) / 111195) for i in range(count)]
-            edges = [(i, (i + 1) % count, 2 * radius * math.sin(math.pi / count), 6, bd.FORWARD, 30, 0, [])
-                     for i in range(count)]
-            return bd.find_roundabouts(nodes, edges)
-
-        self.assertEqual(8, len(loop(8, 20)))
-        self.assertEqual(0, len(loop(4, 200)))
-
-    def test_mosques_and_pharmacies_keep_their_kind(self):
-        # The category names used by the source; a wrong name silently loses the places.
-        self.assertEqual("mosque", bd.REST_CATEGORIES["muslim_place_of_worship"])
-        self.assertEqual("pharmacy", bd.REST_CATEGORIES["pharmacy_and_drug_store"])
+    def test_places_keep_their_kind_and_unnamed_stops_are_kept(self):
+        localities, places = osm.place_rows([
+            {"type": "node", "lat": 31.9, "lon": 35.9, "tags": {"place": "suburb", "name": "عبدون"}},
+            {"type": "way", "center": {"lat": 31.9, "lon": 35.9},
+             "tags": {"amenity": "place_of_worship", "religion": "muslim"}},
+            {"type": "node", "lat": 31.9, "lon": 35.9, "tags": {"amenity": "cafe"}},
+            {"type": "node", "lat": 31.9, "lon": 35.9, "tags": {"amenity": "pharmacy", "name": "الشفاء"}},
+        ])
+        self.assertEqual(1, len(localities))
+        kinds = [(p["names"]["ar"] or p["names"]["primary"], bd.REST_CATEGORIES[p["category"]]) for p in places]
+        self.assertEqual([("مسجد", "mosque"), ("الشفاء", "pharmacy")], kinds)
 
     def test_written_header_matches_content(self):
-        nodes, edges, names, bans = bd.build_graph(
-            [road("s", [(35.9, 31.9), (35.91, 31.9)], [("a", 0), ("b", 1)])])
+        nodes, edges, names, bans = bd.build_graph(rows((10, [1, 2], {})))
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "g.srg"
             bd.write_graph(path, nodes, edges, names, bans)

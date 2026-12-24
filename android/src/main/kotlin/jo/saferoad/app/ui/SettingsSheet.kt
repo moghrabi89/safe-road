@@ -57,7 +57,7 @@ fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit) {
             supportingText = { Text("اتركه فارغاً ليبقى كل شيء على هاتفك") },
         )
         Text(
-            "بيانات الطرق: © OpenStreetMap ومساهموه، Overture Maps Foundation. عرض الخريطة: OpenFreeMap.",
+            "بيانات الطرق والأماكن: © OpenStreetMap ومساهموه. عرض الخريطة: OpenFreeMap.",
             style = MaterialTheme.typography.bodySmall,
             color = Palette.Muted,
         )

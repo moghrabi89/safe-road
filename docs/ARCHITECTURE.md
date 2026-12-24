@@ -1,8 +1,8 @@
 # المعمارية
 
 ```
-Overture Maps (S3 مجاني)
-      │  tools/fetch_overture.py
+OpenStreetMap (واجهة Overpass المجانية)
+      │  tools/fetch_osm.py
       ▼
 tools/build_data.py ──► data/jordan.srg + data/places.srp
                                    │
@@ -47,7 +47,7 @@ tools/build_data.py ──► data/jordan.srg + data/places.srp
 
 ## التصميم
 - نمط الخريطة خاص بالتطبيق ويُولَّد بـ`python tools/build_style.py` إلى `android/src/main/assets/soft_style.json`:
-  ألوان قريبة من خرائط جوجل، مبانٍ مجسمة بظلال، وأيقونات أماكن من فهرس التطبيق (الأيقونات من OpenFreeMap).
+  ألوان قريبة من خرائط جوجل، مبانٍ مجسمة بظلال، وأيقونات أماكن OpenStreetMap من مربعات الخريطة (الأيقونات من OpenFreeMap).
 - مكوّنات «3D الناعم» في `ui/Soft.kt`، وخيارات التجنب في `ui/Choices.kt`.
 
 ## تحديث الخرائط
@@ -55,7 +55,8 @@ tools/build_data.py ──► data/jordan.srg + data/places.srp
 cd tools
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-python fetch_overture.py --release <إصدار>   # قائمة الإصدارات: docs.overturemaps.org/release
+python fetch_osm.py       # أحدث بيانات OpenStreetMap للأردن، نحو 10 دقائق
 python build_data.py
 ```
-ثم أعد تشغيل الاختبارات وبناء التطبيق. يحتفظ Overture بالإصدارات الأخيرة فقط، لذا حدّث رقم الإصدار.
+ثم أعد تشغيل الاختبارات وبناء التطبيق. خوادم Overpass العامة تزدحم أحياناً، فيجرّب السكربت أكثر من
+خادم. ولتصحيح اسم أو شارع خاطئ، صحّحه في openstreetmap.org ثم أعد بناء البيانات.

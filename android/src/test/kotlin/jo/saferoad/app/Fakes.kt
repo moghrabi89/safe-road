@@ -31,7 +31,6 @@ class FakeEngine(var result: RouteResult = RouteResult.Success(sampleRoute)) : E
     override suspend fun route(request: RouteRequest) = result.also { requests.add(request) }
     var street = true
     override suspend fun hasStreet(point: LatLng) = street
-    override suspend fun allPlaces() = listOf(cafe)
     override suspend fun search(query: String, near: LatLng?) = listOf(cafe)
     override suspend fun restStops(near: LatLng, avoid: AvoidOptions) = listOf(cafe)
 }
