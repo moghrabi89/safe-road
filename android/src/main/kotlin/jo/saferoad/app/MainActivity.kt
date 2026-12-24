@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import jo.saferoad.app.ui.MainScreen
 import jo.saferoad.app.ui.MapPane
+import jo.saferoad.app.ui.OfflineMapsUi
 import jo.saferoad.app.ui.SafeRoadTheme
 
 class MainActivity : ComponentActivity() {
@@ -27,6 +28,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
+            val maps by app.offlineMaps.state.collectAsStateWithLifecycle()
+            val online by app.connectivity.online.collectAsStateWithLifecycle()
             val permissions = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions(),
             ) { if (hasLocation()) app.location.start() }
@@ -54,7 +57,13 @@ class MainActivity : ComponentActivity() {
             BackHandler { if (!viewModel.back()) finish() }
 
             SafeRoadTheme {
-                MainScreen(state, viewModel) { MapPane(state, viewModel::onMapLongPress) }
+                val offline = OfflineMapsUi(
+                    maps, app.offlineMaps::download, app.offlineMaps::cancel, app.offlineMaps::delete,
+                )
+                val downloaded = app.downloadedStyle.takeIf { !online && maps.installed.isNotEmpty() }
+                MainScreen(state, viewModel, offline) {
+                    MapPane(state, viewModel::onMapLongPress, viewModel::select, downloaded)
+                }
             }
         }
     }

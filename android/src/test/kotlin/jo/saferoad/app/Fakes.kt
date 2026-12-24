@@ -7,6 +7,9 @@ import jo.saferoad.core.LatLng
 import jo.saferoad.core.Maneuver
 import jo.saferoad.core.Place
 import jo.saferoad.core.Route
+import jo.saferoad.core.RouteKind
+import jo.saferoad.core.RouteOption
+import jo.saferoad.core.RouteOptions
 import jo.saferoad.core.RouteRequest
 import jo.saferoad.core.RouteResult
 import jo.saferoad.core.Step
@@ -23,12 +26,28 @@ val sampleRoute = Route(
     ),
 )
 
+val fastRoute = sampleRoute.copy(
+    points = listOf(LatLng(31.95, 35.91), LatLng(31.95, 35.916), LatLng(31.955, 35.916)),
+    meters = 3100.0,
+    seconds = 420.0,
+    exposures = listOf(Exposure(Hazard.MAIN_ROAD, 0, 1, 1900.0)),
+)
+
 val cafe = Place("مقهى الياسمين", "cafe", LatLng(31.955, 35.916), "جبل عمّان")
 
 class FakeEngine(var result: RouteResult = RouteResult.Success(sampleRoute)) : Engine {
     val requests = mutableListOf<RouteRequest>()
     override suspend fun load() = Unit
-    override suspend fun route(request: RouteRequest) = result.also { requests.add(request) }
+    val kinds = mutableListOf<RouteKind>()
+    var extra = listOf(RouteOption(RouteKind.DIRECT, fastRoute))
+    override suspend fun route(request: RouteRequest, kind: RouteKind) =
+        result.also { requests.add(request); kinds.add(kind) }
+
+    override suspend fun routes(request: RouteRequest): RouteOptions {
+        requests.add(request)
+        val found = result as? RouteResult.Success ?: return RouteOptions(emptyList(), result)
+        return RouteOptions(listOf(RouteOption(RouteKind.CALM, found.route)) + extra)
+    }
     var street = true
     override suspend fun hasStreet(point: LatLng) = street
     override suspend fun search(query: String, near: LatLng?) = listOf(cafe)

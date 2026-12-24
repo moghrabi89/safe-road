@@ -12,6 +12,8 @@ class CostModel(
     val banTunnels: Boolean,
     /** Edges of the streets the driver marked. */
     private val marked: Set<Int> = emptySet(),
+    /** Edges made a little dearer, to find a way over other streets. */
+    private val penalised: Set<Int> = emptySet(),
 ) {
     private val strong = if (options.strict) 40.0 else 6.0
 
@@ -57,6 +59,7 @@ class CostModel(
             }
         }
         if (graph.has(edge, EdgeFlag.UNPAVED)) factor *= 3.0
+        if (edge in penalised) factor *= 1.8
         return seconds * factor
     }
 

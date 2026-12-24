@@ -19,6 +19,14 @@ import jo.saferoad.app.ui.MainScreen
 import jo.saferoad.app.ui.SafeRoadTheme
 import jo.saferoad.app.ui.SettingsContent
 import jo.saferoad.core.LatLng
+import jo.saferoad.core.RouteResult
+import jo.saferoad.core.RouteOption
+import jo.saferoad.core.RouteKind
+import jo.saferoad.core.Hazard
+import jo.saferoad.core.Exposure
+import jo.saferoad.app.ui.OfflineMapsUi
+import jo.saferoad.app.ui.OfflineMapsContent
+import jo.saferoad.app.offline.OfflineState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -40,15 +48,35 @@ class ScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
+    /** The ways the router really finds from downtown to the university. */
+    private fun engine() = FakeEngine().apply {
+        fun way(kind: RouteKind, minutes: Int, meters: Int, exposed: Int) = RouteOption(
+            kind,
+            sampleRoute.copy(
+                seconds = minutes * 60.0,
+                meters = meters.toDouble(),
+                exposures = if (exposed == 0) emptyList() else listOf(Exposure(Hazard.MAIN_ROAD, 1, 2, exposed.toDouble())),
+            ),
+        )
+        result = RouteResult.Success(way(RouteKind.CALM, 20, 12200, 0).route)
+        extra = listOf(
+            way(RouteKind.ALTERNATIVE, 22, 14400, 0),
+            way(RouteKind.BALANCED, 18, 12000, 31),
+            way(RouteKind.DIRECT, 11, 10000, 7700),
+        )
+    }
+
+    private val places = Settings(welcomed = true, home = cafe, recents = listOf(cafe.copy(name = "مستشفى الأردن")))
+
     private fun capture(name: String, background: String = "map_over", prepare: (AppViewModel) -> Unit) {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        val model = AppViewModel(FakeEngine(), MemoryStore(), {})
+        val model = AppViewModel(engine(), MemoryStore(places), {})
         prepare(model)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             SafeRoadTheme {
                 val state by model.state.collectAsState()
-                MainScreen(state, model) { FakeMap(background) }
+                MainScreen(state, model, OfflineMapsUi(OfflineState(), {}, {}, {})) { FakeMap(background) }
             }
         }
         compose.mainClock.advanceTimeBy(1_000)
@@ -68,7 +96,7 @@ class ScreenshotTest {
     fun explore() = capture("explore", "map_home") {}
 
     @Test
-    fun preview() = capture("preview") {
+    fun preview() = capture("preview", "map_options") {
         it.onPosition(LatLng(31.95, 35.91))
         it.choose(cafe)
     }
@@ -79,6 +107,28 @@ class ScreenshotTest {
         it.choose(cafe)
         it.startNavigation()
         it.onPosition(LatLng(31.953, 35.91))
+    }
+
+    @Test
+    fun choosing() = capture("choosing", "map_nav") {
+        it.onPosition(LatLng(31.95, 35.91))
+        it.choose(cafe)
+        it.startNavigation()
+        it.onPosition(LatLng(31.953, 35.91))
+        it.showOptions()
+    }
+
+    @Test
+    fun offline() {
+        compose.setContent {
+            SafeRoadTheme {
+                androidx.compose.material3.Surface {
+                    OfflineMapsContent(OfflineMapsUi(OfflineState(setOf("jordan"), "amman-west", 0.45f), {}, {}, {}))
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().captureRoboImage("../docs/screenshots/offline.png")
     }
 
     @Test

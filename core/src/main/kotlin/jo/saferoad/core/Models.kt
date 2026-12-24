@@ -61,6 +61,26 @@ data class RouteRequest(
     val heading: Double? = null,
 )
 
+/** The kinds of way offered to a destination, calmest first. */
+enum class RouteKind {
+    /** Exactly what the driver asked to avoid, as strictly as they chose. */
+    CALM,
+
+    /** Another calm way over different streets. */
+    ALTERNATIVE,
+
+    /** Accepts short stretches of unwanted roads to save time. */
+    BALANCED,
+
+    /** The quick way. Tunnels and marked streets are still avoided. */
+    DIRECT,
+}
+
+data class RouteOption(val kind: RouteKind, val route: Route)
+
+/** The ways found, or why there are none. */
+data class RouteOptions(val options: List<RouteOption>, val failure: RouteResult? = null)
+
 sealed interface RouteResult {
     data class Success(val route: Route) : RouteResult
 

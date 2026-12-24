@@ -5,22 +5,82 @@ import kotlin.math.abs
 /** Edge based A* (so that turn bans can be honoured) over a [Graph]. */
 class Router(private val graph: Graph) {
 
-    fun route(request: RouteRequest): RouteResult {
-        val avoid = request.avoid
-        val marked = markedEdges(avoid)
-        val strict = CostModel(graph, avoid, banTunnels = avoid.tunnels, marked)
-        val start = snap(request.from, strict) ?: return RouteResult.OffNetwork(isOrigin = true)
-        val end = snap(request.to, strict) ?: return RouteResult.OffNetwork(isOrigin = false)
-
-        var model = strict
-        var path = search(start, end, model, request.heading)
-        if (path == null && avoid.tunnels) {
-            // Only reachable through a tunnel: route anyway and report it.
-            model = CostModel(graph, avoid, banTunnels = false, marked)
-            path = search(start, end, model, request.heading)
+    /** One way of the given [kind]. Warnings always follow what the driver asked to avoid. */
+    fun route(request: RouteRequest, kind: RouteKind = RouteKind.CALM): RouteResult {
+        val marked = markedEdges(request.avoid)
+        return if (kind == RouteKind.ALTERNATIVE) {
+            val calm = find(request, request.avoid, marked)
+            val used = calm.path?.map { it shr 1 }?.toHashSet() ?: return calm.result
+            find(request, request.avoid, marked, used).result
+        } else {
+            find(request, choices(request.avoid, kind), marked).result
         }
-        return path?.let { RouteResult.Success(RouteBuilder(graph, model).build(it, start, end)) }
-            ?: RouteResult.NoRoute
+    }
+
+    /** Every way worth offering: the calm one first, then those that really differ from it. */
+    fun options(request: RouteRequest): RouteOptions {
+        val marked = markedEdges(request.avoid)
+        val calm = find(request, request.avoid, marked)
+        val calmRoute = (calm.result as? RouteResult.Success)?.route ?: return RouteOptions(emptyList(), calm.result)
+        val calmEdges = calm.path!!.map { it shr 1 }.toHashSet()
+        val options = arrayListOf(RouteOption(RouteKind.CALM, calmRoute))
+        val kept = arrayListOf(calmEdges)
+
+        fun offer(kind: RouteKind, found: Found, sharedAtMost: Double, worthIt: (Route) -> Boolean) {
+            val route = (found.result as? RouteResult.Success)?.route ?: return
+            val edges = found.path!!.map { it shr 1 }.toHashSet()
+            val length = edges.sumOf { graph.length[it].toDouble() }
+            val tooAlike = kept.any { other ->
+                edges.sumOf { if (it in other) graph.length[it].toDouble() else 0.0 } > length * sharedAtMost
+            }
+            if (!tooAlike && worthIt(route)) {
+                options.add(RouteOption(kind, route))
+                kept.add(edges)
+            }
+        }
+        offer(RouteKind.ALTERNATIVE, find(request, request.avoid, marked, calmEdges), 0.75) {
+            it.seconds <= calmRoute.seconds * 1.4 && it.exposedMeters <= calmRoute.exposedMeters + 300
+        }
+        // The other two are only worth their unwanted roads if they save real time.
+        for (kind in listOf(RouteKind.BALANCED, RouteKind.DIRECT)) {
+            offer(kind, find(request, choices(request.avoid, kind), marked), 0.9) {
+                it.seconds < calmRoute.seconds * 0.92
+            }
+        }
+        return RouteOptions(options)
+    }
+
+    private fun choices(avoid: AvoidOptions, kind: RouteKind) = when (kind) {
+        RouteKind.CALM, RouteKind.ALTERNATIVE -> avoid
+        RouteKind.BALANCED -> avoid.copy(strict = false)
+        RouteKind.DIRECT -> avoid.copy(
+            highways = false, mainRoads = false, secondaryRoads = false,
+            bridges = false, roundabouts = false, strict = false,
+        )
+    }
+
+    private class Found(val result: RouteResult, val path: IntArray? = null)
+
+    private fun find(
+        request: RouteRequest,
+        choices: AvoidOptions,
+        marked: Set<Int>,
+        penalised: Set<Int> = emptySet(),
+    ): Found {
+        val strict = CostModel(graph, choices, banTunnels = choices.tunnels, marked, penalised)
+        val start = snap(request.from, strict) ?: return Found(RouteResult.OffNetwork(isOrigin = true))
+        val end = snap(request.to, strict) ?: return Found(RouteResult.OffNetwork(isOrigin = false))
+
+        var path = search(start, end, strict, request.heading)
+        if (path == null && choices.tunnels) {
+            // Only reachable through a tunnel: route anyway and report it.
+            val relaxed = CostModel(graph, choices, banTunnels = false, marked, penalised)
+            path = search(start, end, relaxed, request.heading)
+        }
+        if (path == null) return Found(RouteResult.NoRoute)
+        // Judged by the driver's own choices, whatever was used to search.
+        val judge = CostModel(graph, request.avoid, banTunnels = false, marked)
+        return Found(RouteResult.Success(RouteBuilder(graph, judge).build(path, start, end)), path)
     }
 
     /**

@@ -8,6 +8,10 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.AltRoute
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import jo.saferoad.core.Progress
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
@@ -69,7 +73,7 @@ private fun icon(maneuver: Maneuver): ImageVector = when (maneuver) {
 }
 
 @Composable
-fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel) {
+fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel, openSettings: () -> Unit) {
     val progress = state.progress
     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         InstructionCard(progress)
@@ -88,6 +92,25 @@ fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel) {
 
     if (state.resting) {
         RestPanel(state, viewModel, Modifier.align(Alignment.BottomCenter))
+    } else if (state.choosing) {
+        SoftCard(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 440.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("خيارات الطريق", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "اختر والسيارة متوقفة",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Palette.Warning,
+                        )
+                    }
+                    SoftIconButton(Icons.Rounded.Tune, "ما الذي تتجنبه", openSettings)
+                    Spacer(Modifier.width(8.dp))
+                    SoftIconButton(Icons.Rounded.Close, "إبقاء الطريق الحالي", viewModel::closeOptions)
+                }
+                RouteChoices(state.options, state.kind, viewModel::select)
+            }
+        }
     } else {
         SoftCard(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -99,6 +122,8 @@ fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel) {
                         fontWeight = FontWeight.Bold,
                     )
                 }
+                SoftIconButton(Icons.Rounded.AltRoute, "خيارات الطريق", viewModel::showOptions)
+                Spacer(Modifier.width(10.dp))
                 SoftIconButton(Icons.Rounded.Close, "إنهاء الرحلة", { viewModel.back() })
             }
             Spacer(Modifier.height(12.dp))

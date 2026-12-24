@@ -1,6 +1,8 @@
 package jo.saferoad.app.ui
 
 import androidx.compose.foundation.background
+import jo.saferoad.app.SavedSlot
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -62,8 +64,14 @@ import jo.saferoad.core.Place
 
 /** The map with the controls of the current screen floating above it. */
 @Composable
-fun MainScreen(state: UiState, viewModel: AppViewModel, map: @Composable () -> Unit) {
+fun MainScreen(
+    state: UiState,
+    viewModel: AppViewModel,
+    offline: OfflineMapsUi? = null,
+    map: @Composable () -> Unit,
+) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var mapsOpen by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         map()
@@ -71,14 +79,16 @@ fun MainScreen(state: UiState, viewModel: AppViewModel, map: @Composable () -> U
             when (state.screen) {
                 Screen.EXPLORE -> SearchPanel(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.TopCenter))
                 Screen.PREVIEW -> PreviewCard(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.BottomCenter))
-                Screen.NAVIGATING -> NavigationOverlay(state, viewModel)
+                Screen.NAVIGATING -> NavigationOverlay(state, viewModel) { settingsOpen = true }
             }
             val bottom = Modifier.align(Alignment.BottomCenter)
             if (state.screen == Screen.EXPLORE && state.pressed == null) {
                 when {
                     state.loading -> Working("أجهّز خريطة الأردن…", bottom)
                     state.busy -> Working("أبحث عن طريق هادئ…", bottom)
-                    state.results.isEmpty() -> HomeCard(state, { settingsOpen = true }, bottom)
+                    state.saving != null -> PickCard(state.saving, viewModel, bottom)
+                    state.results.isEmpty() ->
+                        HomeCard(state, viewModel, { settingsOpen = true }, offline?.let { { mapsOpen = true } }, bottom)
                 }
             }
             if (state.pressed != null) PointActions(viewModel, state, bottom)
@@ -88,6 +98,7 @@ fun MainScreen(state: UiState, viewModel: AppViewModel, map: @Composable () -> U
     if (settingsOpen) {
         SettingsSheet(state.settings, viewModel::updateSettings) { settingsOpen = false }
     }
+    if (mapsOpen && offline != null) OfflineMapsSheet(offline) { mapsOpen = false }
     if (!state.settings.welcomed) {
         WelcomeScreen(state.settings.avoid) {
             viewModel.updateSettings(state.settings.copy(avoid = it, welcomed = true))
@@ -95,29 +106,53 @@ fun MainScreen(state: UiState, viewModel: AppViewModel, map: @Composable () -> U
     }
 }
 
-/** What is being avoided, readable at a glance and one tap from changing it. */
+/** Saved places first, then what is being avoided, readable at a glance. */
 @Composable
-private fun HomeCard(state: UiState, openSettings: () -> Unit, modifier: Modifier) {
-    SoftCard(modifier.fillMaxWidth().clickable(onClick = openSettings)) {
+private fun HomeCard(
+    state: UiState,
+    viewModel: AppViewModel,
+    openSettings: () -> Unit,
+    openMaps: (() -> Unit)?,
+    modifier: Modifier,
+) {
+    SoftCard(modifier.fillMaxWidth()) {
         state.message?.let {
-            Notice(it, warning = true)
-            Spacer(Modifier.height(12.dp))
+            Notice(it, warning = state.destination != null)
+            Spacer(Modifier.height(10.dp))
         }
+        SavedPlaces(state.settings, viewModel)
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.clickable(onClickLabel = "ما الذي تتجنبه", onClick = openSettings).horizontalScroll(rememberScrollState()),
+            Arrangement.spacedBy(8.dp),
+        ) {
+            CHOICES.filter { it.selected(state.settings.avoid) }.forEach { Chip("بلا ${it.label}", color = it.color) }
+        }
+        if (openMaps != null) {
+            TextButton(openMaps, Modifier.align(Alignment.CenterHorizontally)) {
+                Icon(Icons.Rounded.CloudDownload, null, Modifier.size(20.dp))
+                Text("  الخريطة دون إنترنت")
+            }
+        }
+    }
+}
+
+/** Shown while the driver is picking where home or work is. */
+@Composable
+private fun PickCard(slot: SavedSlot, viewModel: AppViewModel, modifier: Modifier) {
+    SoftCard(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBadge(Icons.Rounded.Navigation, Palette.Brand)
+            IconBadge(slot.icon, slot.color)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("وضع الطريق الهادئ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("أين ${slot.label}؟", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text(
-                    "ابحث عن وجهتك، أو اضغط مطولاً على الخريطة",
+                    "ابحث عنه، أو اضغط مطولاً على الخريطة",
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.Muted,
                 )
             }
-        }
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-            CHOICES.filter { it.selected(state.settings.avoid) }.forEach { Chip("بلا ${it.label}", color = it.color) }
+            SoftIconButton(Icons.Rounded.Close, "إلغاء", { viewModel.pickFor(null) })
         }
     }
 }
@@ -130,6 +165,10 @@ private fun PointActions(viewModel: AppViewModel, state: UiState, modifier: Modi
             SoftIconButton(Icons.Rounded.Close, "إغلاق", viewModel::dismissPressed)
         }
         Spacer(Modifier.height(14.dp))
+        state.saving?.let { slot ->
+            RaisedButton("هنا ${slot.label}", { viewModel.savePressed(slot) }, Modifier.fillMaxWidth(), slot.icon)
+            return@SoftCard
+        }
         RaisedButton("اذهب إلى هنا", viewModel::goToPressed, Modifier.fillMaxWidth(), Icons.Rounded.Navigation)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
@@ -140,6 +179,14 @@ private fun PointActions(viewModel: AppViewModel, state: UiState, modifier: Modi
             TextButton({ state.pressed?.let(viewModel::avoidStreet) }) {
                 Icon(Icons.Rounded.DoNotDisturbOn, null, Modifier.size(18.dp), tint = Palette.Warning)
                 Text("  تجنّب هذا الشارع", color = Palette.Warning)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            SavedSlot.entries.forEach { slot ->
+                TextButton({ viewModel.savePressed(slot) }) {
+                    Icon(slot.icon, null, Modifier.size(18.dp))
+                    Text("  احفظه ${slot.label}")
+                }
             }
         }
     }

@@ -3,12 +3,17 @@ package jo.saferoad.app
 import android.app.Application
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import jo.saferoad.app.offline.OfflineMaps
+import jo.saferoad.app.offline.offlineStyle
+import jo.saferoad.app.platform.Connectivity
 import jo.saferoad.app.platform.LocationSource
 import jo.saferoad.app.platform.NavigationHost
 import jo.saferoad.app.platform.NavigationService
 import jo.saferoad.app.platform.OfflineEngine
 import jo.saferoad.app.platform.Speaker
+import kotlinx.coroutines.MainScope
 import org.maplibre.android.MapLibre
+import java.io.File
 
 /**
  * Holds what has to outlive the screen: guidance, location and voice keep working while
@@ -24,6 +29,16 @@ class SafeRoadApplication : Application(), NavigationHost {
             PreferencesStore(getSharedPreferences("settings", MODE_PRIVATE)),
             { speaker.speak(it) },
         )
+    }
+
+    private val mapFolder by lazy { File(filesDir, "offline") }
+    val offlineMaps by lazy { OfflineMaps(mapFolder, MainScope()) }
+    val connectivity by lazy { Connectivity(this) }
+
+    /** The map style that reads the downloaded files. */
+    val downloadedStyle by lazy {
+        val style = assets.open("soft_style.json").bufferedReader().use { it.readText() }
+        offlineStyle(style, "file://${mapFolder.absolutePath}")
     }
 
     /** Whether the activity is on screen. */

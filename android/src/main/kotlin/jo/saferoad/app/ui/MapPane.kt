@@ -8,6 +8,12 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.view.Gravity
+import org.maplibre.android.style.sources.GeoJsonOptions
+import org.maplibre.android.style.expressions.Expression
+import jo.saferoad.core.RouteOption
+import jo.saferoad.core.RouteKind
+import androidx.compose.ui.graphics.toArgb
+import android.graphics.RectF
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -48,12 +54,22 @@ import org.maplibre.android.geometry.LatLng as MapPoint
 
 /** Our own soft 3D style over free vector tiles (tools/build_style.py). */
 private const val STYLE_URL = "asset://soft_style.json"
+/** How far from a line a tap still counts, in pixels. */
+private const val TAP = 24f
 private val AMMAN = MapPoint(31.9539, 35.9106)
 
 @Composable
-fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
+fun MapPane(
+    state: UiState,
+    onLongPress: (LatLng) -> Unit,
+    onSelect: (RouteKind) -> Unit,
+    /** The style that reads the downloaded map, when it should be used. */
+    offlineStyle: String? = null,
+) {
     val context = LocalContext.current
     val longPress by rememberUpdatedState(onLongPress)
+    val select by rememberUpdatedState(onSelect)
+    val screen by rememberUpdatedState(state.screen)
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
 
@@ -68,9 +84,14 @@ fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
                     longPress(LatLng(point.latitude, point.longitude))
                     true
                 }
-                ready.setStyle(STYLE_URL) { loaded ->
-                    addOverlayLayers(loaded, context.resources.displayMetrics.density)
-                    style = loaded
+                ready.addOnMapClickListener { point ->
+                    // Tapping one of the faded ways takes it.
+                    val at = ready.projection.toScreenLocation(point)
+                    val around = RectF(at.x - TAP, at.y - TAP, at.x + TAP, at.y + TAP)
+                    val kind = ready.queryRenderedFeatures(around, "others-line")
+                        .firstOrNull()?.getStringProperty("kind")
+                    if (kind != null && screen == Screen.PREVIEW) select(RouteKind.valueOf(kind))
+                    kind != null
                 }
                 map = ready
             }
@@ -95,8 +116,21 @@ fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
         }
     }
 
-    LaunchedEffect(style, state.route) {
-        style?.let { drawRoute(it, state.route) }
+    // Switching between the online and the downloaded map reloads the style.
+    LaunchedEffect(map, offlineStyle) {
+        val ready = map ?: return@LaunchedEffect
+        style = null
+        val builder = offlineStyle?.let { Style.Builder().fromJson(it) } ?: Style.Builder().fromUri(STYLE_URL)
+        ready.setStyle(builder) { loaded ->
+            addOverlayLayers(loaded, context.resources.displayMetrics.density)
+            style = loaded
+        }
+    }
+    LaunchedEffect(style, state.route, state.options, state.screen, state.choosing) {
+        val others = state.options.filter {
+            it.kind != state.kind && (state.screen == Screen.PREVIEW || state.choosing)
+        }
+        style?.let { drawRoute(it, state.route, state.kind, others) }
     }
     LaunchedEffect(style, state.position, state.destination, state.customStart) {
         style?.source("me")?.setGeoJson(points(state.position ?: state.customStart))
@@ -117,7 +151,7 @@ fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
         val route = state.route ?: return@LaunchedEffect
         if (state.screen != Screen.PREVIEW || route.points.size < 2) return@LaunchedEffect
         val bounds = LatLngBounds.Builder().includes(route.points.map { MapPoint(it.lat, it.lon) }).build()
-        ready.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 90, 120, 90, view.height / 2), 900)
+        ready.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 90, 120, 90, view.height * 3 / 5), 900)
     }
     // Follow the driver with a tilted, heading up camera.
     LaunchedEffect(map, state.screen, state.position) {
@@ -147,11 +181,12 @@ private fun Style.source(id: String) = getSourceAs<GeoJsonSource>(id)
 
 /** The route is drawn under the buildings so the town keeps its depth; markers stay on top. */
 private fun addOverlayLayers(style: Style, density: Float) {
-    for (id in listOf("route", "hazards", "me", "goal")) style.addSource(GeoJsonSource(id))
-    fun line(id: String, source: String, color: String, width: Float, vararg extra: PropertyValue<*>) =
+    // Line metrics let the chosen route fade from one shade to another along its length.
+    style.addSource(GeoJsonSource("route", GeoJsonOptions().withLineMetrics(true)))
+    for (id in listOf("others", "hazards", "me", "goal")) style.addSource(GeoJsonSource(id))
+    fun line(id: String, source: String, width: Float, vararg extra: PropertyValue<*>) =
         style.addLayerBelow(
             LineLayer(id, source).withProperties(
-                PropertyFactory.lineColor(Color.parseColor(color)),
                 PropertyFactory.lineWidth(width),
                 PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
                 PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
@@ -159,13 +194,17 @@ private fun addOverlayLayers(style: Style, density: Float) {
             ),
             "building-shadow",
         )
-    line("route-glow", "route", "#14B8A6", 28f, PropertyFactory.lineBlur(12f), PropertyFactory.lineOpacity(0.45f))
-    line("route-edge", "route", "#FFFFFF", 16f)
-    line("route-shade", "route", "#0C7C70", 12f)
-    line("route-line", "route", "#19B5A2", 9f)
-    line("route-shine", "route", "#8CEBDD", 2.5f)
-    line("hazard-shade", "hazards", "#C9620C", 12f)
-    line("hazard-line", "hazards", "#FF9F2E", 9f)
+    fun color(hex: String) = PropertyFactory.lineColor(Color.parseColor(hex))
+    val own = PropertyFactory.lineColor(Expression.toColor(Expression.get("color")))
+    line("others-edge", "others", 10f, color("#FFFFFF"))
+    line("others-line", "others", 6f, own, PropertyFactory.lineOpacity(0.75f))
+    line("route-glow", "route", 28f, PropertyFactory.lineBlur(12f), PropertyFactory.lineOpacity(0.45f))
+    line("route-edge", "route", 16f, color("#FFFFFF"))
+    line("route-shade", "route", 12f)
+    line("route-line", "route", 8.5f)
+    // Dashes, so that an unwanted stretch stands out on a route of any colour.
+    line("hazard-edge", "hazards", 10f, color("#FFFFFF"))
+    line("hazard-line", "hazards", 7f, color("#7A1F1F"), PropertyFactory.lineDasharray(arrayOf(0.8f, 1.2f)))
 
     style.addImage("puck", puckImage(density))
     style.addImage("pin", pinImage(density))
@@ -242,10 +281,20 @@ private fun points(point: LatLng?): FeatureCollection = FeatureCollection.fromFe
 private fun line(points: List<LatLng>) =
     Feature.fromGeometry(LineString.fromLngLats(points.map { Point.fromLngLat(it.lon, it.lat) }))
 
-private fun drawRoute(style: Style, route: Route?) {
+private fun drawRoute(style: Style, route: Route?, kind: RouteKind, others: List<RouteOption>) {
     val all = route?.points.orEmpty()
     style.source("route")?.setGeoJson(
         FeatureCollection.fromFeatures(if (all.size > 1) listOf(line(all)) else emptyList()),
+    )
+    style.source("others")?.setGeoJson(
+        FeatureCollection.fromFeatures(
+            others.filter { it.route.points.size > 1 }.map {
+                line(it.route.points).apply {
+                    addStringProperty("kind", it.kind.name)
+                    addStringProperty("color", "#%06X".format(it.kind.look.deep.toArgb() and 0xFFFFFF))
+                }
+            },
+        ),
     )
     style.source("hazards")?.setGeoJson(
         FeatureCollection.fromFeatures(
@@ -254,4 +303,14 @@ private fun drawRoute(style: Style, route: Route?) {
                 .map { line(all.subList(it.startPoint, it.endPoint + 1)) },
         ),
     )
+    val look = kind.look
+    fun gradient(from: Int, to: Int) = PropertyFactory.lineGradient(
+        Expression.interpolate(
+            Expression.linear(), Expression.lineProgress(),
+            Expression.stop(0f, Expression.color(from)), Expression.stop(1f, Expression.color(to)),
+        ),
+    )
+    style.getLayer("route-glow")?.setProperties(PropertyFactory.lineColor(look.light.toArgb()))
+    style.getLayer("route-shade")?.setProperties(PropertyFactory.lineColor(look.deep.toArgb()))
+    style.getLayer("route-line")?.setProperties(gradient(look.light.toArgb(), look.deep.toArgb()))
 }

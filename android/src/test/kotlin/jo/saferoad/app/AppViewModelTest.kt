@@ -1,6 +1,8 @@
 package jo.saferoad.app
 
 import jo.saferoad.core.LatLng
+import jo.saferoad.core.RouteKind
+import jo.saferoad.core.RouteOptions
 import jo.saferoad.core.RouteRequest
 import jo.saferoad.core.RouteResult
 import kotlinx.coroutines.Dispatchers
@@ -113,7 +115,7 @@ class AppViewModelTest {
         val dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)
         val slow = object : Engine by engine {
-            override suspend fun route(request: RouteRequest): RouteResult = awaitCancellation()
+            override suspend fun routes(request: RouteRequest): RouteOptions = awaitCancellation()
         }
         val model = AppViewModel(slow, MemoryStore(), spoken::add)
         model.onPosition(start)
@@ -154,6 +156,64 @@ class AppViewModelTest {
         model.startNavigation()
         repeat(4) { model.onPosition(LatLng(31.97, 35.95), heading = 90.0) }
         assertEquals(90.0, engine.requests.last().heading)
+    }
+
+    @Test
+    fun `starts calm and lets the driver take another way`() {
+        val model = viewModel()
+        model.onPosition(start)
+        model.choose(cafe)
+        assertEquals(RouteKind.CALM, model.state.value.kind)
+        model.select(RouteKind.DIRECT)
+        assertEquals(fastRoute, model.state.value.route)
+    }
+
+    @Test
+    fun `changes the way during a trip and keeps that kind when off route`() {
+        val model = viewModel()
+        model.onPosition(start)
+        model.choose(cafe)
+        model.startNavigation()
+        model.showOptions()
+        assertTrue(model.state.value.choosing)
+        model.select(RouteKind.DIRECT)
+        assertFalse(model.state.value.choosing)
+        assertEquals(Screen.NAVIGATING, model.state.value.screen)
+        repeat(4) { model.onPosition(LatLng(31.97, 35.95)) }
+        assertEquals(RouteKind.DIRECT, engine.kinds.last())
+    }
+
+    @Test
+    fun `keeps home and work and drives there`() {
+        val store = MemoryStore()
+        val model = viewModel(store)
+        model.onPosition(start)
+        model.goTo(SavedSlot.HOME) // not set yet: the next pick is saved
+        assertEquals(SavedSlot.HOME, model.state.value.saving)
+        model.choose(cafe)
+        assertEquals(cafe, store.settings.home)
+        assertTrue(engine.requests.isEmpty())
+        model.goTo(SavedSlot.HOME)
+        assertEquals("البيت", model.state.value.destination?.name)
+        model.startNavigation()
+        assertTrue(store.settings.recents.isEmpty())
+        model.forget(SavedSlot.HOME)
+        assertEquals(null, store.settings.home)
+    }
+
+    @Test
+    fun `remembers recent destinations without repeating them`() {
+        val store = MemoryStore()
+        val model = viewModel(store)
+        model.onPosition(start)
+        val places = (1..7).map { cafe.copy(name = "مكان $it", location = LatLng(31.9 + it / 1000.0, 35.9)) }
+        for (place in places + places.last()) {
+            model.choose(place)
+            model.startNavigation()
+            model.endTrip()
+            model.back()
+        }
+        assertEquals(places.reversed().take(5), store.settings.recents)
     }
 
     @Test
