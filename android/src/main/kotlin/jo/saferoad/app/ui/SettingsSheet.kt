@@ -26,7 +26,7 @@ import jo.saferoad.app.Settings
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(settings: Settings, onChange: (Settings) -> Unit, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Surface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Panel) {
         SettingsContent(settings, onChange)
     }
 }
@@ -39,14 +39,7 @@ fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("ما الذي تريد تجنبه؟", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Toggle("الأنفاق", avoid.tunnels) { onChange(settings.copy(avoid = avoid.copy(tunnels = it))) }
-        Toggle("الطرق السريعة", avoid.highways) { onChange(settings.copy(avoid = avoid.copy(highways = it))) }
-        Toggle("الطرق الرئيسية", avoid.mainRoads) { onChange(settings.copy(avoid = avoid.copy(mainRoads = it))) }
-        Toggle("الشوارع العريضة (الثانوية)", avoid.secondaryRoads) {
-            onChange(settings.copy(avoid = avoid.copy(secondaryRoads = it)))
-        }
-        Toggle("الجسور", avoid.bridges) { onChange(settings.copy(avoid = avoid.copy(bridges = it))) }
-        Toggle("الدوارات", avoid.roundabouts) { onChange(settings.copy(avoid = avoid.copy(roundabouts = it))) }
+        ChoiceGrid(avoid, { onChange(settings.copy(avoid = it)) }, Modifier.padding(vertical = 10.dp))
         Toggle("تجنب صارم ولو طال الطريق", avoid.strict) { onChange(settings.copy(avoid = avoid.copy(strict = it))) }
         Toggle("التوجيه الصوتي", settings.voice) { onChange(settings.copy(voice = it)) }
         if (avoid.blocked.isNotEmpty()) {

@@ -1,15 +1,17 @@
 package jo.saferoad.app
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import jo.saferoad.app.ui.WelcomeScreen
+import jo.saferoad.core.AvoidOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -38,7 +40,7 @@ class ScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private fun capture(name: String, prepare: (AppViewModel) -> Unit) {
+    private fun capture(name: String, background: String = "map_over", prepare: (AppViewModel) -> Unit) {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val model = AppViewModel(FakeEngine(), MemoryStore(), {})
         prepare(model)
@@ -46,29 +48,24 @@ class ScreenshotTest {
         compose.setContent {
             SafeRoadTheme {
                 val state by model.state.collectAsState()
-                MainScreen(state, model) { FakeMap() }
+                MainScreen(state, model) { FakeMap(background) }
             }
         }
         compose.mainClock.advanceTimeBy(1_000)
         compose.onRoot().captureRoboImage("../docs/screenshots/$name.png")
     }
 
+    /** A picture of the real map in the app's own style, rendered in a browser. */
     @Composable
-    private fun FakeMap() {
-        Canvas(Modifier.fillMaxSize().background(Color(0xFFF1EFEA))) {
-            val step = size.width / 5
-            var x = step / 2
-            while (x < size.width) {
-                drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 18f, StrokeCap.Round)
-                x += step
-            }
-            var y = step / 2
-            while (y < size.height) {
-                drawLine(Color.White, Offset(0f, y), Offset(size.width, y), 18f, StrokeCap.Round)
-                y += step
-            }
+    private fun FakeMap(name: String = "map_over") {
+        val bitmap = remember(name) {
+            javaClass.getResourceAsStream("/$name.png")!!.use(BitmapFactory::decodeStream).asImageBitmap()
         }
+        Image(bitmap, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
+
+    @Test
+    fun explore() = capture("explore", "map_home") {}
 
     @Test
     fun preview() = capture("preview") {
@@ -77,7 +74,7 @@ class ScreenshotTest {
     }
 
     @Test
-    fun navigation() = capture("navigation") {
+    fun navigation() = capture("navigation", "map_nav") {
         it.onPosition(LatLng(31.95, 35.91))
         it.choose(cafe)
         it.startNavigation()
@@ -85,7 +82,7 @@ class ScreenshotTest {
     }
 
     @Test
-    fun rest() = capture("rest") {
+    fun rest() = capture("rest", "map_nav") {
         it.onPosition(LatLng(31.95, 35.91))
         it.choose(cafe)
         it.startNavigation()
@@ -95,15 +92,8 @@ class ScreenshotTest {
 
     @Test
     fun welcome() {
-        Dispatchers.setMain(UnconfinedTestDispatcher())
-        val model = AppViewModel(FakeEngine(), MemoryStore(Settings()), {})
-        compose.setContent {
-            SafeRoadTheme {
-                val state by model.state.collectAsState()
-                MainScreen(state, model) { FakeMap() }
-            }
-        }
-        compose.onNode(androidx.compose.ui.test.isDialog()).captureRoboImage("../docs/screenshots/welcome.png")
+        compose.setContent { SafeRoadTheme { WelcomeScreen(AvoidOptions()) {} } }
+        compose.onRoot().captureRoboImage("../docs/screenshots/welcome.png")
     }
 
     @Test

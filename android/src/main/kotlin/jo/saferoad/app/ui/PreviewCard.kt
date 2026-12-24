@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Route
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import jo.saferoad.app.AppViewModel
@@ -33,22 +34,30 @@ fun warnings(route: Route): List<String> = route.exposures.groupBy { it.hazard }
 @Composable
 fun PreviewCard(state: UiState, viewModel: AppViewModel, openSettings: () -> Unit, modifier: Modifier) {
     val route = state.route ?: return
-    FloatingCard(modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    state.destination?.name.orEmpty(),
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                )
-                IconButton(openSettings) { Icon(Icons.Rounded.Tune, "ما الذي تتجنبه") }
-                IconButton({ viewModel.back() }) { Icon(Icons.Rounded.Close, "إغلاق") }
+    SoftCard(modifier.fillMaxWidth()) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("وجهتك", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+                    Text(
+                        state.destination?.name.orEmpty(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                    )
+                }
+                SoftIconButton(Icons.Rounded.Tune, "ما الذي تتجنبه", openSettings)
+                SoftIconButton(Icons.Rounded.Close, "إغلاق", { viewModel.back() })
             }
-            Row(Modifier.fillMaxWidth()) {
-                Stat(ArabicText.duration(route.seconds), "الوقت التقريبي", Modifier.weight(1f))
-                Stat(ArabicText.distance(route.meters), "المسافة", Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                Stat(
+                    ArabicText.duration(route.seconds), "الوقت التقريبي",
+                    Icons.Rounded.Schedule, Color(0xFF7C6BD6), Modifier.weight(1f),
+                )
+                Stat(
+                    ArabicText.distance(route.meters), "المسافة",
+                    Icons.Rounded.Route, Color(0xFF3F8FD6), Modifier.weight(1f),
+                )
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             val warnings = warnings(route)
@@ -56,11 +65,6 @@ fun PreviewCard(state: UiState, viewModel: AppViewModel, openSettings: () -> Uni
                 Notice("طريقك خالٍ مما اخترت تجنبه.")
             } else {
                 warnings.forEach { Notice(it, warning = true) }
-                Text(
-                    "هذه المقاطع مظللة بالبرتقالي على الخريطة.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Palette.Muted,
-                )
             }
             state.message?.let { Notice(it, warning = true) }
             state.afterStop?.let {

@@ -1,6 +1,12 @@
 package jo.saferoad.app.ui
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.view.Gravity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -28,11 +34,10 @@ import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.style.expressions.Expression
-import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
+import org.maplibre.android.style.layers.PropertyValue
 import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
@@ -41,8 +46,8 @@ import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 import org.maplibre.android.geometry.LatLng as MapPoint
 
-/** Free vector tiles without an API key, including 3D buildings. */
-private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+/** Our own soft 3D style over free vector tiles (tools/build_style.py). */
+private const val STYLE_URL = "asset://soft_style.json"
 private val AMMAN = MapPoint(31.9539, 35.9106)
 
 @Composable
@@ -56,7 +61,7 @@ fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
         MapView(context).apply {
             onCreate(null)
             getMapAsync { ready ->
-                ready.cameraPosition = CameraPosition.Builder().target(AMMAN).zoom(12.0).tilt(45.0).build()
+                ready.cameraPosition = CameraPosition.Builder().target(AMMAN).zoom(15.8).tilt(55.0).build()
                 ready.uiSettings.attributionGravity = Gravity.BOTTOM or Gravity.LEFT
                 ready.uiSettings.logoGravity = Gravity.BOTTOM or Gravity.LEFT
                 ready.addOnMapLongClickListener { point ->
@@ -64,8 +69,7 @@ fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
                     true
                 }
                 ready.setStyle(STYLE_URL) { loaded ->
-                    preferArabicLabels(loaded)
-                    addOverlayLayers(loaded)
+                    addOverlayLayers(loaded, context.resources.displayMetrics.density)
                     style = loaded
                 }
                 map = ready
@@ -97,6 +101,15 @@ fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
     LaunchedEffect(style, state.position, state.destination, state.customStart) {
         style?.source("me")?.setGeoJson(points(state.position ?: state.customStart))
         style?.source("goal")?.setGeoJson(points(state.destination?.location))
+    }
+    // Show the driver's own neighbourhood, close enough for the buildings to stand up.
+    var centred by remember { mutableStateOf(false) }
+    LaunchedEffect(map, state.position) {
+        val ready = map ?: return@LaunchedEffect
+        val position = state.position ?: return@LaunchedEffect
+        if (centred || state.screen != Screen.EXPLORE) return@LaunchedEffect
+        centred = true
+        ready.animateCamera(CameraUpdateFactory.newLatLng(MapPoint(position.lat, position.lon)), 900)
     }
     // Frame the whole route while previewing.
     LaunchedEffect(map, state.screen, state.route) {
@@ -130,38 +143,96 @@ private fun heading(route: Route, position: LatLng): Double? {
     return Geo.bearing(route.points[nearest], route.points[ahead])
 }
 
-private fun preferArabicLabels(style: Style) {
-    val arabic = Expression.coalesce(Expression.get("name:ar"), Expression.get("name"))
-    style.layers.filterIsInstance<SymbolLayer>()
-        .filter { it.textField.expression?.toString()?.contains("name") == true }
-        .forEach { it.setProperties(PropertyFactory.textField(arabic)) }
-}
-
 private fun Style.source(id: String) = getSourceAs<GeoJsonSource>(id)
 
-private fun addOverlayLayers(style: Style) {
+/** The route is drawn under the buildings so the town keeps its depth; markers stay on top. */
+private fun addOverlayLayers(style: Style, density: Float) {
     for (id in listOf("route", "hazards", "me", "goal")) style.addSource(GeoJsonSource(id))
-    fun line(id: String, source: String, color: String, width: Float) = style.addLayer(
-        LineLayer(id, source).withProperties(
-            PropertyFactory.lineColor(Color.parseColor(color)),
-            PropertyFactory.lineWidth(width),
-            PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-            PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+    fun line(id: String, source: String, color: String, width: Float, vararg extra: PropertyValue<*>) =
+        style.addLayerBelow(
+            LineLayer(id, source).withProperties(
+                PropertyFactory.lineColor(Color.parseColor(color)),
+                PropertyFactory.lineWidth(width),
+                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
+                PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
+                *extra,
+            ),
+            "building-shadow",
+        )
+    line("route-glow", "route", "#14B8A6", 28f, PropertyFactory.lineBlur(12f), PropertyFactory.lineOpacity(0.45f))
+    line("route-edge", "route", "#FFFFFF", 16f)
+    line("route-shade", "route", "#0C7C70", 12f)
+    line("route-line", "route", "#19B5A2", 9f)
+    line("route-shine", "route", "#8CEBDD", 2.5f)
+    line("hazard-shade", "hazards", "#C9620C", 12f)
+    line("hazard-line", "hazards", "#FF9F2E", 9f)
+
+    style.addImage("puck", puckImage(density))
+    style.addImage("pin", pinImage(density))
+    style.addLayer(
+        SymbolLayer("me-puck", "me").withProperties(
+            PropertyFactory.iconImage("puck"),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
         ),
     )
-    line("route-shadow", "route", "#0B5F56", 11f)
-    line("route-line", "route", "#22C3AE", 7f)
-    line("hazard-line", "hazards", "#F08A24", 8f)
-    for ((id, color) in listOf("me" to "#1D6FE0", "goal" to "#0E8C7F")) {
-        style.addLayer(
-            CircleLayer("$id-dot", id).withProperties(
-                PropertyFactory.circleRadius(9f),
-                PropertyFactory.circleColor(Color.parseColor(color)),
-                PropertyFactory.circleStrokeWidth(4f),
-                PropertyFactory.circleStrokeColor(Color.WHITE),
-            ),
-        )
+    style.addLayer(
+        SymbolLayer("goal-pin", "goal").withProperties(
+            PropertyFactory.iconImage("pin"),
+            PropertyFactory.iconAnchor(Property.ICON_ANCHOR_BOTTOM),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+        ),
+    )
+}
+
+/** A glossy position marker: halo, raised white disc and a blue dome. */
+private fun puckImage(density: Float): Bitmap {
+    val size = (64 * density).toInt()
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val mid = size / 2f
+    paint.color = 0x332A7BE4
+    canvas.drawCircle(mid, mid, mid, paint)
+    paint.color = Color.WHITE
+    paint.setShadowLayer(5 * density, 0f, 3 * density, 0x66102A43)
+    canvas.drawCircle(mid, mid, 15 * density, paint)
+    paint.clearShadowLayer()
+    paint.shader = RadialGradient(
+        mid - 4 * density, mid - 5 * density, 18 * density,
+        Color.parseColor("#7DC0FF"), Color.parseColor("#1668D8"), Shader.TileMode.CLAMP,
+    )
+    canvas.drawCircle(mid, mid, 10.5f * density, paint)
+    return bitmap
+}
+
+/** A rounded destination pin standing on its own shadow. */
+private fun pinImage(density: Float): Bitmap {
+    val width = (48 * density).toInt()
+    val height = (62 * density).toInt()
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val mid = width / 2f
+    paint.color = 0x40102A43
+    canvas.drawOval(mid - 11 * density, height - 7 * density, mid + 11 * density, height - density, paint)
+    paint.shader = RadialGradient(
+        mid - 6 * density, 14 * density, 34 * density,
+        Color.parseColor("#4FE0C8"), Color.parseColor("#087A6B"), Shader.TileMode.CLAMP,
+    )
+    val body = Path().apply {
+        moveTo(mid, height - 4 * density)
+        cubicTo(mid - 6 * density, 46 * density, 4 * density, 36 * density, 4 * density, 22 * density)
+        arcTo(4 * density, 2 * density, width - 4 * density, 42 * density, 180f, 180f, false)
+        cubicTo(width - 4 * density, 36 * density, mid + 6 * density, 46 * density, mid, height - 4 * density)
+        close()
     }
+    canvas.drawPath(body, paint)
+    paint.shader = null
+    paint.color = Color.WHITE
+    canvas.drawCircle(mid, 22 * density, 8 * density, paint)
+    return bitmap
 }
 
 private fun points(point: LatLng?): FeatureCollection = FeatureCollection.fromFeatures(

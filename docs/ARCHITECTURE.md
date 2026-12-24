@@ -45,6 +45,11 @@ tools/build_data.py ──► data/jordan.srg + data/places.srp
 (خدمة أمامية من نوع الموقع) تُبقي الموقع والصوت أثناء الرحلة. والشاشات دوال Compose بلا منطق. ‏`Engine` و`SettingsStore`
 واجهتان تسمحان بالاختبار دون خريطة أو جهاز. الموقع من `LocationManager` دون خدمات Google.
 
+## التصميم
+- نمط الخريطة خاص بالتطبيق ويُولَّد بـ`python tools/build_style.py` إلى `android/src/main/assets/soft_style.json`:
+  مبانٍ مجسمة بظلال، شوارع ناعمة، والطرق الرئيسية باهتة.
+- مكوّنات «3D الناعم» في `ui/Soft.kt`، وخيارات التجنب في `ui/Choices.kt`.
+
 ## تحديث الخرائط
 ```bash
 cd tools

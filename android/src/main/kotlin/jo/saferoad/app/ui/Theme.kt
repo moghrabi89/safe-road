@@ -15,9 +15,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import jo.saferoad.app.R
 
 object Palette {
-    val Brand = Color(0xFF0E8C7F)
-    val BrandLight = Color(0xFF2FB8A6)
+    val Brand = Color(0xFF109E8C)
+    val BrandLight = Color(0xFF3FD0B9)
+    val BrandDeep = Color(0xFF08685C)
     val BrandSoft = Color(0xFFE3F5F2)
+    val Panel = Color(0xFFF4F7F9)
+    val PanelDeep = Color(0xFFE6EDF1)
     val Ink = Color(0xFF17333A)
     val Muted = Color(0xFF64797F)
     val Surface = Color(0xFFFFFFFF)
@@ -34,6 +37,7 @@ private val Tajawal = FontFamily(
 private fun Typography.withFamily(): Typography {
     fun TextStyle.arabic() = copy(fontFamily = Tajawal)
     return copy(
+        headlineLarge = headlineLarge.arabic(),
         headlineMedium = headlineMedium.arabic(),
         headlineSmall = headlineSmall.arabic(),
         titleLarge = titleLarge.arabic(),

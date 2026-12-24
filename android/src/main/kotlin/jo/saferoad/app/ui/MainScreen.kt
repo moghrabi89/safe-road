@@ -1,38 +1,44 @@
 package jo.saferoad.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Checkbox
-import androidx.compose.runtime.remember
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import jo.saferoad.core.AvoidOptions
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Coffee
+import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.LocalGasStation
+import androidx.compose.material.icons.rounded.LocalHospital
+import androidx.compose.material.icons.rounded.LocalParking
+import androidx.compose.material.icons.rounded.LocalPharmacy
+import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Navigation
+import androidx.compose.material.icons.rounded.Park
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,7 +51,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import jo.saferoad.app.AppViewModel
 import jo.saferoad.app.Screen
@@ -59,147 +67,167 @@ fun MainScreen(state: UiState, viewModel: AppViewModel, map: @Composable () -> U
 
     Box(Modifier.fillMaxSize()) {
         map()
-        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(14.dp)) {
+        Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
             when (state.screen) {
                 Screen.EXPLORE -> SearchPanel(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.TopCenter))
                 Screen.PREVIEW -> PreviewCard(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.BottomCenter))
                 Screen.NAVIGATING -> NavigationOverlay(state, viewModel)
             }
             val bottom = Modifier.align(Alignment.BottomCenter)
-            if (state.screen == Screen.EXPLORE) {
+            if (state.screen == Screen.EXPLORE && state.pressed == null) {
                 when {
                     state.loading -> Working("أجهّز خريطة الأردن…", bottom)
                     state.busy -> Working("أبحث عن طريق هادئ…", bottom)
-                    state.message != null -> FloatingCard(bottom) { Notice(state.message, warning = true) }
-                    state.results.isEmpty() -> FloatingCard(bottom) {
-                        Text("ابحث عن وجهتك، أو اضغط مطولاً على الخريطة.", color = Palette.Muted)
-                    }
+                    state.results.isEmpty() -> HomeCard(state, { settingsOpen = true }, bottom)
                 }
             }
+            if (state.pressed != null) PointActions(viewModel, state, bottom)
         }
     }
 
-    if (state.pressed != null) {
-        AlertDialog(
-            onDismissRequest = viewModel::dismissPressed,
-            title = { Text("هذه النقطة") },
-            text = {
-                Column {
-                    Text("ماذا تريد أن تفعل بها؟")
-                    TextButton({ state.pressed?.let(viewModel::avoidStreet) }) { Text("تجنّب هذا الشارع دائماً") }
-                }
-            },
-            confirmButton = { TextButton(viewModel::goToPressed) { Text("اذهب إلى هنا") } },
-            dismissButton = { TextButton(viewModel::startFromPressed) { Text("ابدأ من هنا") } },
-        )
-    }
     if (settingsOpen) {
         SettingsSheet(state.settings, viewModel::updateSettings) { settingsOpen = false }
     }
     if (!state.settings.welcomed) {
-        WelcomeDialog(state.settings.avoid) {
+        WelcomeScreen(state.settings.avoid) {
             viewModel.updateSettings(state.settings.copy(avoid = it, welcomed = true))
+        }
+    }
+}
+
+/** What is being avoided, readable at a glance and one tap from changing it. */
+@Composable
+private fun HomeCard(state: UiState, openSettings: () -> Unit, modifier: Modifier) {
+    SoftCard(modifier.fillMaxWidth().clickable(onClick = openSettings)) {
+        state.message?.let {
+            Notice(it, warning = true)
+            Spacer(Modifier.height(12.dp))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Rounded.Navigation, Palette.Brand)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("وضع الطريق الهادئ", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    "ابحث عن وجهتك، أو اضغط مطولاً على الخريطة",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.Muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+            CHOICES.filter { it.selected(state.settings.avoid) }.forEach { Chip("بلا ${it.label}", color = it.color) }
+        }
+    }
+}
+
+@Composable
+private fun PointActions(viewModel: AppViewModel, state: UiState, modifier: Modifier) {
+    SoftCard(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("هذه النقطة", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            SoftIconButton(Icons.Rounded.Close, "إغلاق", viewModel::dismissPressed)
+        }
+        Spacer(Modifier.height(14.dp))
+        RaisedButton("اذهب إلى هنا", viewModel::goToPressed, Modifier.fillMaxWidth(), Icons.Rounded.Navigation)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            TextButton(viewModel::startFromPressed) {
+                Icon(Icons.Rounded.MyLocation, null, Modifier.size(18.dp))
+                Text("  ابدأ من هنا")
+            }
+            TextButton({ state.pressed?.let(viewModel::avoidStreet) }) {
+                Icon(Icons.Rounded.DoNotDisturbOn, null, Modifier.size(18.dp), tint = Palette.Warning)
+                Text("  تجنّب هذا الشارع", color = Palette.Warning)
+            }
         }
     }
 }
 
 @Composable
 private fun Working(text: String, modifier: Modifier) {
-    FloatingCard(modifier.fillMaxWidth()) {
+    SoftCard(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            CircularProgressIndicator(Modifier.size(26.dp))
-            Text(text)
+            CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 4.dp)
+            Text(text, fontWeight = FontWeight.Medium)
         }
     }
 }
 
 @Composable
 private fun SearchPanel(state: UiState, viewModel: AppViewModel, openSettings: () -> Unit, modifier: Modifier) {
-    FloatingCard(modifier.fillMaxWidth()) {
-        TextField(
-            value = state.query,
-            onValueChange = viewModel::onQuery,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text("إلى أين تريد أن تذهب؟") },
-            leadingIcon = { Icon(Icons.Rounded.Search, "بحث") },
-            trailingIcon = {
-                if (state.query.isEmpty()) {
-                    IconButton(openSettings) { Icon(Icons.Rounded.Tune, "ما الذي تتجنبه") }
-                } else {
-                    IconButton({ viewModel.onQuery("") }) { Icon(Icons.Rounded.Close, "مسح") }
-                }
-            },
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Palette.BrandSoft,
-                unfocusedContainerColor = Palette.BrandSoft,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-            ),
-            shape = MaterialTheme.shapes.large,
-        )
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.fillMaxWidth().softShadow(32.dp).clip(CircleShape).background(Color.White).padding(6.dp)) {
+            TextField(
+                value = state.query,
+                onValueChange = viewModel::onQuery,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("إلى أين تريد أن تذهب؟", color = Palette.Muted) },
+                leadingIcon = { IconBadge(Icons.Rounded.Search, Palette.Brand, Modifier.padding(start = 2.dp), 40.dp) },
+                trailingIcon = {
+                    if (state.query.isEmpty()) {
+                        IconButton(openSettings) { Icon(Icons.Rounded.Tune, "ما الذي تتجنبه", tint = Palette.Ink) }
+                    } else {
+                        IconButton({ viewModel.onQuery("") }) { Icon(Icons.Rounded.Close, "مسح") }
+                    }
+                },
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                ),
+            )
+        }
         if (state.customStart != null) {
-            TextButton(viewModel::clearStart) { Text("البداية: نقطة على الخريطة (اضغط للعودة إلى موقعك)") }
+            SoftCard(padding = 4.dp) {
+                TextButton(viewModel::clearStart) { Text("البداية: نقطة على الخريطة (اضغط للعودة إلى موقعك)") }
+            }
         }
         if (state.results.isNotEmpty()) {
-            LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                items(state.results) { place ->
-                    PlaceRow(place) { viewModel.choose(place) }
-                    HorizontalDivider(color = Palette.BrandSoft)
+            SoftCard(Modifier.fillMaxWidth(), padding = 8.dp) {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(state.results) { place -> PlaceRow(place) { viewModel.choose(place) } }
                 }
             }
         }
     }
 }
 
-private val KIND_NAMES = mapOf(
-    "locality" to "منطقة", "street" to "شارع", "parking" to "موقف سيارات", "fuel" to "محطة وقود",
-    "cafe" to "مقهى", "mosque" to "مسجد", "park" to "حديقة", "pharmacy" to "صيدلية", "hospital" to "مستشفى",
+private class Kind(val name: String, val icon: androidx.compose.ui.graphics.vector.ImageVector, val color: Color)
+
+private val KINDS = mapOf(
+    "locality" to Kind("منطقة", Icons.Rounded.Place, Color(0xFF0E9C8B)),
+    "street" to Kind("شارع", Icons.Rounded.Navigation, Color(0xFF3F8FD6)),
+    "parking" to Kind("موقف سيارات", Icons.Rounded.LocalParking, Color(0xFF3F8FD6)),
+    "fuel" to Kind("محطة وقود", Icons.Rounded.LocalGasStation, Color(0xFFEE9A2E)),
+    "cafe" to Kind("مقهى", Icons.Rounded.Coffee, Color(0xFFA9775A)),
+    "mosque" to Kind("مسجد", Icons.Rounded.Mosque, Color(0xFF2FA86F)),
+    "park" to Kind("حديقة", Icons.Rounded.Park, Color(0xFF4CA64C)),
+    "pharmacy" to Kind("صيدلية", Icons.Rounded.LocalPharmacy, Color(0xFF7C6BD6)),
+    "hospital" to Kind("مستشفى", Icons.Rounded.LocalHospital, Color(0xFFE8664F)),
 )
 
 fun describe(place: Place): String =
-    listOfNotNull(KIND_NAMES[place.kind], place.area.ifEmpty { null }).joinToString(" · ")
+    listOfNotNull(KINDS[place.kind]?.name, place.area.ifEmpty { null }).joinToString(" · ")
 
 @Composable
 fun PlaceRow(place: Place, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { Text(place.name) },
-        supportingContent = describe(place).takeIf { it.isNotEmpty() }?.let { { Text(it, color = Palette.Muted) } },
-        leadingContent = { Icon(Icons.Rounded.Place, null, tint = Palette.Brand) },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
-}
-
-@Composable
-private fun WelcomeDialog(initial: AvoidOptions, onAccept: (AvoidOptions) -> Unit) {
-    var avoid by remember { mutableStateOf(initial) }
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text("أهلاً بك في الطريق الآمن") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
-                Text("ما الذي يقلقك على الطريق؟ سنبعدك عنه قدر الإمكان.", fontWeight = FontWeight.Bold)
-                Worry("الأنفاق", avoid.tunnels) { avoid = avoid.copy(tunnels = it) }
-                Worry("الطرق السريعة", avoid.highways) { avoid = avoid.copy(highways = it) }
-                Worry("الطرق الرئيسية", avoid.mainRoads) { avoid = avoid.copy(mainRoads = it) }
-                Worry("الشوارع العريضة", avoid.secondaryRoads) { avoid = avoid.copy(secondaryRoads = it) }
-                Worry("الجسور", avoid.bridges) { avoid = avoid.copy(bridges = it) }
-                Worry("الدوارات", avoid.roundabouts) { avoid = avoid.copy(roundabouts = it) }
-                Text("بيانات الخرائط قد تكون ناقصة أو قديمة. انتبه دائماً للطريق واللافتات، وجهّز رحلتك قبل أن تتحرك.")
-                Text("التطبيق يساعدك على الطريق، ولا يغني عن دعم مختص نفسي إن احتجت إليه.")
-            }
-        },
-        confirmButton = { TextButton({ onAccept(avoid) }) { Text("فهمت، لنبدأ") } },
-    )
-}
-
-@Composable
-private fun Worry(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val kind = KINDS[place.kind]
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+        Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+            .clickable(onClick = onClick).padding(10.dp).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(checked, onCheckedChange = null)
-        Text(label, Modifier.padding(start = 10.dp))
+        IconBadge(kind?.icon ?: Icons.Rounded.Place, kind?.color ?: Palette.Brand, size = 42.dp)
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(place.name, fontWeight = FontWeight.Bold, maxLines = 1)
+            describe(place).takeIf { it.isNotEmpty() }?.let {
+                Text(it, color = Palette.Muted, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            }
+        }
     }
 }
