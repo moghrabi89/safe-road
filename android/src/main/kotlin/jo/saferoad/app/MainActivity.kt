@@ -32,7 +32,9 @@ class MainActivity : ComponentActivity() {
             ) { if (hasLocation()) app.location.start() }
 
             LaunchedEffect(state.settings.welcomed) {
-                if (state.settings.welcomed && !hasLocation()) {
+                // Asked separately: someone updating already granted the location but not this one.
+                val silent = Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)
+                if (state.settings.welcomed && (!hasLocation() || silent)) {
                     val wanted = mutableListOf(
                         Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
                     )
@@ -72,5 +74,8 @@ class MainActivity : ComponentActivity() {
 
     private fun hasLocation() = listOf(
         Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION,
-    ).any { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
+    ).any(::granted)
+
+    private fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 }
