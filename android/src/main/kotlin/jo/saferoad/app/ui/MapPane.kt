@@ -27,6 +27,9 @@ import jo.saferoad.app.Screen
 import jo.saferoad.app.UiState
 import jo.saferoad.core.Geo
 import jo.saferoad.core.LatLng
+import jo.saferoad.core.Place
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import jo.saferoad.core.Route
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -51,7 +54,7 @@ private const val STYLE_URL = "asset://soft_style.json"
 private val AMMAN = MapPoint(31.9539, 35.9106)
 
 @Composable
-fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
+fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit, places: suspend () -> List<Place>) {
     val context = LocalContext.current
     val longPress by rememberUpdatedState(onLongPress)
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
@@ -95,6 +98,11 @@ fun MapPane(state: UiState, onLongPress: (LatLng) -> Unit) {
         }
     }
 
+    LaunchedEffect(style) {
+        val loaded = style ?: return@LaunchedEffect
+        val features = withContext(Dispatchers.Default) { placeFeatures(places()) }
+        loaded.source("places")?.setGeoJson(features)
+    }
     LaunchedEffect(style, state.route) {
         style?.let { drawRoute(it, state.route) }
     }
@@ -142,6 +150,16 @@ private fun heading(route: Route, position: LatLng): Double? {
         .firstOrNull { Geo.distance(route.points[nearest], route.points[it]) > 25 } ?: return null
     return Geo.bearing(route.points[nearest], route.points[ahead])
 }
+
+/** Streets and localities already have their names on the map. */
+private fun placeFeatures(places: List<Place>): FeatureCollection = FeatureCollection.fromFeatures(
+    places.filter { it.kind != "street" && it.kind != "locality" && it.kind != "poi" }.map {
+        Feature.fromGeometry(Point.fromLngLat(it.location.lon, it.location.lat)).apply {
+            addStringProperty("name", it.name)
+            addStringProperty("kind", it.kind)
+        }
+    },
+)
 
 private fun Style.source(id: String) = getSourceAs<GeoJsonSource>(id)
 

@@ -21,6 +21,9 @@ class PlaceIndex(entries: List<Pair<Place, String>>) {
 
     val size get() = places.size
 
+    /** Every place, for drawing on the map. */
+    val all: List<Place> get() = places
+
     fun search(query: String, near: LatLng? = null, limit: Int = 20): List<Place> {
         val normalized = normalize(query)
         val words = normalized.split(' ').filter { it.isNotEmpty() }

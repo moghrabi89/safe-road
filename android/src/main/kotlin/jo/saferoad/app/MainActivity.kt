@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
             BackHandler { if (!viewModel.back()) finish() }
 
             SafeRoadTheme {
-                MainScreen(state, viewModel) { MapPane(state, viewModel::onMapLongPress) }
+                MainScreen(state, viewModel) { MapPane(state, viewModel::onMapLongPress, viewModel::mapPlaces) }
             }
         }
     }

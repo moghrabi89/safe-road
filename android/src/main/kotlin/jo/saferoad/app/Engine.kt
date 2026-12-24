@@ -12,6 +12,8 @@ interface Engine {
     suspend fun route(request: RouteRequest): RouteResult
     /** Whether a road passes close enough to [point] to be marked. */
     suspend fun hasStreet(point: LatLng): Boolean
+    /** Every known place, to be drawn on the map. */
+    suspend fun allPlaces(): List<Place>
     suspend fun search(query: String, near: LatLng?): List<Place>
     suspend fun restStops(near: LatLng, avoid: AvoidOptions): List<Place>
 }

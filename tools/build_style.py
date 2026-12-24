@@ -1,11 +1,11 @@
-"""Writes the app's own soft 3D map style (OpenMapTiles schema, served by OpenFreeMap)."""
+"""Writes the app's map style: familiar Google Maps like colours with soft 3D buildings."""
 import json
 from pathlib import Path
 
-LAND, BLOCK, PARK, WOOD, WATER = "#EEF1EA", "#E7E4DD", "#BFE6C2", "#AEDBB6", "#A9D8F2"
-ROAD, CASING, SHADE = "#FFFFFF", "#DCD3C7", "#8C7B66"
-MAIN, MAIN_CASING = "#F6DCC4", "#E6C2A2"
-INK, FONT, BOLD = "#4A5A63", ["Noto Sans Regular"], ["Noto Sans Bold"]
+LAND, BLOCK, PARK, WOOD, WATER = "#F4F3F0", "#F1F0EC", "#CBEBC9", "#BCE3BE", "#9CCFF2"
+ROAD, CASING, SHADE = "#FFFFFF", "#D5D8DE", "#6B7280"
+HIGHWAY, HIGHWAY_CASING, MAIN, MAIN_CASING = "#FCD975", "#EDB24A", "#FDE9A9", "#EFC968"
+INK, FONT, BOLD = "#565D66", ["Noto Sans Regular"], ["Noto Sans Bold"]
 NAME = ["coalesce", ["get", "name:ar"], ["get", "name"]]
 
 
@@ -34,9 +34,41 @@ OPEN = ["!=", ["get", "brunnel"], "tunnel"]
 ROADS = [  # id, classes, width stops, fill, casing
     ("service", ("service", "track"), (13, 0.5, 16, 5, 19, 20), ROAD, CASING),
     ("minor", ("minor",), (12, 0.8, 16, 11, 19, 40), ROAD, CASING),
-    ("medium", ("secondary", "tertiary"), (10, 1, 16, 13, 19, 46), "#FFF8EF", CASING),
-    ("main", ("primary", "trunk", "motorway"), (7, 0.8, 16, 15, 19, 52), MAIN, MAIN_CASING),
+    ("medium", ("secondary", "tertiary"), (10, 1.2, 16, 13, 19, 46), ROAD, CASING),
+    ("main", ("primary",), (7, 1, 16, 15, 19, 50), MAIN, MAIN_CASING),
+    ("highway", ("trunk", "motorway"), (6, 1.2, 16, 16, 19, 54), HIGHWAY, HIGHWAY_CASING),
 ]
+
+# Kind of place (as stored by build_data.py): icon in the sprite and label colour.
+PLACES = {
+    "restaurant": ("restaurant", "#B4610A"), "cafe": ("cafe", "#B4610A"),
+    "shop": ("shop", "#3F5FB8"), "bank": ("bank", "#3F5FB8"), "hotel": ("lodging", "#8A4FA8"),
+    "mosque": ("religious_muslim", "#6D5446"), "church": ("religious_christian", "#6D5446"),
+    "school": ("school", "#6D5446"), "college": ("college", "#6D5446"),
+    "government": ("town_hall", "#6D5446"), "library": ("library", "#6D5446"),
+    "hospital": ("hospital", "#B3372A"), "clinic": ("doctors", "#B3372A"),
+    "pharmacy": ("pharmacy", "#B3372A"), "park": ("park", "#3C7D2A"),
+    "fuel": ("fuel", "#1F6FB2"), "parking": ("parking", "#1F6FB2"),
+}
+EARLY = ["mosque", "hospital", "fuel", "college", "park", "government"]
+
+
+def by_kind(index, default):
+    pairs = [value for kind, look in PLACES.items() for value in (kind, look[index])]
+    return ["match", ["get", "kind"], *pairs, default]
+
+
+def place_layer(id, kinds, minzoom):
+    return {
+        "id": id, "type": "symbol", "source": "places", "minzoom": minzoom,
+        "filter": ["match", ["get", "kind"], kinds, True, False],
+        "layout": {"icon-image": by_kind(0, "dot_11"), "icon-size": 0.95,
+                   "text-field": ["get", "name"], "text-font": BOLD, "text-size": 11.5,
+                   "text-anchor": "top", "text-offset": [0, 1.0], "text-max-width": 8,
+                   "text-optional": True, "icon-padding": 6,
+                   "symbol-sort-key": ["match", ["get", "kind"], EARLY, 0, 1]},
+        "paint": {"text-color": by_kind(1, INK), "text-halo-color": "#FFFFFF", "text-halo-width": 1.8},
+    }
 
 
 def style():
@@ -44,8 +76,9 @@ def style():
         layer("background", "background", paint={"background-color": LAND}),
         layer("residential", "fill", "landuse", classes("residential", "commercial", "retail"),
               paint={"fill-color": BLOCK}),
-        layer("grounds", "fill", "landuse", classes("school", "hospital", "university", "cemetery"),
-              paint={"fill-color": "#E6E0EE"}),
+        layer("grounds", "fill", "landuse", classes("school", "university", "cemetery"),
+              paint={"fill-color": "#E9E9EF"}),
+        layer("medical", "fill", "landuse", classes("hospital"), paint={"fill-color": "#FBE4E4"}),
         layer("grass", "fill", "landcover", classes("grass"), paint={"fill-color": PARK}),
         layer("wood", "fill", "landcover", classes("wood"), paint={"fill-color": WOOD}),
         layer("park", "fill", "park", paint={"fill-color": PARK, "fill-opacity": 0.8}),
@@ -69,25 +102,20 @@ def style():
     layers += [
         layer("tunnel", "line", "transportation",
               ["all", TUNNEL, classes("motorway", "trunk", "primary", "secondary", "tertiary", "minor", "service")],
-              paint={"line-color": "#B7A9C9", "line-width": zoom(10, 1, 16, 10, 19, 36),
+              paint={"line-color": "#B9BCC4", "line-width": zoom(10, 1, 16, 10, 19, 36),
                      "line-dasharray": [1.2, 0.8], "line-opacity": 0.45}),
         layer("path", "line", "transportation", classes("path"), 15,
               {"line-color": "#CFC5B8", "line-width": 1.5, "line-dasharray": [2, 2]}),
         layer("building-shadow", "fill", "building", minzoom=15,
               paint={"fill-color": SHADE, "fill-opacity": 0.20, "fill-translate": [7, 7]}),
         layer("building-3d", "fill-extrusion", "building", minzoom=14.5, paint={
-            # The tiles merge neighbouring buildings, so height is the only thing to colour by.
             "fill-extrusion-color": ["interpolate", ["linear"], ["coalesce", ["get", "render_height"], 6],
-                                     0, "#FFE8D1", 8, "#FFE3C8", 14, "#DED3F6", 24, "#CCE1F8", 60, "#C4EADF"],
+                                     0, "#EDEBE7", 14, "#E6E7EC", 60, "#D7DCE6"],
             "fill-extrusion-height": ["interpolate", ["linear"], ["zoom"], 14.5, 0, 15.5,
                                       ["*", 1.5, ["max", ["coalesce", ["get", "render_height"], 6], 6]]],
             "fill-extrusion-opacity": 0.94,
             "fill-extrusion-vertical-gradient": True,
         }),
-        layer("landmarks", "symbol", "poi",
-              classes("place_of_worship", "hospital", "pharmacy", "fuel", "park"), 16,
-              {"text-color": "#2F7D74", "text-halo-color": "#FFFFFF", "text-halo-width": 2},
-              {"text-field": NAME, "text-font": FONT, "text-size": 12, "text-max-width": 8}),
         layer("street-names", "symbol", "transportation_name", minzoom=14,
               paint={"text-color": INK, "text-halo-color": "#FFFFFF", "text-halo-width": 2.2},
               layout={"symbol-placement": "line", "text-field": NAME, "text-font": BOLD,
@@ -95,11 +123,18 @@ def style():
         layer("places", "symbol", "place", classes("city", "town", "suburb", "neighbourhood", "quarter", "village"),
               paint={"text-color": "#33454D", "text-halo-color": "#FFFFFF", "text-halo-width": 2},
               layout={"text-field": NAME, "text-font": BOLD, "text-size": zoom(8, 11, 14, 17), "text-max-width": 8}),
+        place_layer("places-main", EARLY, 14),
+        place_layer("places-near", [k for k in PLACES if k not in EARLY], 15.5),
     ]
     return {
         "version": 8,
         "name": "Safe Road Soft",
-        "sources": {"openmaptiles": {"type": "vector", "url": "https://tiles.openfreemap.org/planet"}},
+        "sources": {
+            "openmaptiles": {"type": "vector", "url": "https://tiles.openfreemap.org/planet"},
+            # Filled by the app with the places it ships, which cover Jordan far better.
+            "places": {"type": "geojson", "data": {"type": "FeatureCollection", "features": []}},
+        },
+        "sprite": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
         "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
         "light": {"anchor": "viewport", "color": "#FFFFFF", "intensity": 0.22, "position": [1.3, 210, 35]},
         "layers": layers,

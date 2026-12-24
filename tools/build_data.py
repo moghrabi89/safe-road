@@ -39,6 +39,15 @@ REST_CATEGORIES = {
     "parking": "parking", "gas_station": "fuel", "cafe": "cafe", "coffee_shop": "cafe",
     "park": "park", "hospital": "hospital", "fueling_station": "fuel",
     "muslim_place_of_worship": "mosque", "pharmacy_and_drug_store": "pharmacy",
+    # Shown with their own icon on the map; not places to rest.
+    "restaurant": "restaurant", "casual_eatery": "restaurant", "fast_food_restaurant": "restaurant",
+    "fashion_and_apparel_store": "shop", "hardware_home_and_garden_store": "shop", "shopping": "shop",
+    "food_and_beverage_store": "shop", "electronics_store": "shop", "shopping_mall": "shop",
+    "place_of_learning": "school", "education": "school", "preschool": "school", "elementary_school": "school",
+    "middle_school": "school", "high_school": "school", "college_university": "college",
+    "hotel": "hotel", "bank_or_credit_union": "bank", "government_office": "government",
+    "dental_clinic": "clinic", "health_care": "clinic", "outpatient_care_facility": "clinic",
+    "christian_place_of_worship": "church", "library": "library",
 }
 
 

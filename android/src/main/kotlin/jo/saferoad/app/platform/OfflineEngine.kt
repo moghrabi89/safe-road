@@ -82,6 +82,8 @@ class OfflineEngine(private val context: Context) : Engine {
         return withContext(Dispatchers.Default) { local.hasStreet(point) }
     }
 
+    override suspend fun allPlaces(): List<Place> = places().await().all
+
     override suspend fun search(query: String, near: LatLng?) = places().await().let { index ->
         withContext(Dispatchers.Default) { index.search(query, near) }
     }

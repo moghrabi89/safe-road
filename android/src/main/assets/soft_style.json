@@ -5,8 +5,16 @@
   "openmaptiles": {
    "type": "vector",
    "url": "https://tiles.openfreemap.org/planet"
+  },
+  "places": {
+   "type": "geojson",
+   "data": {
+    "type": "FeatureCollection",
+    "features": []
+   }
   }
  },
+ "sprite": "https://tiles.openfreemap.org/sprites/ofm_f384/ofm",
  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
  "light": {
   "anchor": "viewport",
@@ -23,7 +31,7 @@
    "id": "background",
    "type": "background",
    "paint": {
-    "background-color": "#EEF1EA"
+    "background-color": "#F4F3F0"
    }
   },
   {
@@ -46,7 +54,7 @@
     false
    ],
    "paint": {
-    "fill-color": "#E7E4DD"
+    "fill-color": "#F1F0EC"
    }
   },
   {
@@ -62,7 +70,6 @@
     ],
     [
      "school",
-     "hospital",
      "university",
      "cemetery"
     ],
@@ -70,7 +77,28 @@
     false
    ],
    "paint": {
-    "fill-color": "#E6E0EE"
+    "fill-color": "#E9E9EF"
+   }
+  },
+  {
+   "id": "medical",
+   "type": "fill",
+   "source": "openmaptiles",
+   "source-layer": "landuse",
+   "filter": [
+    "match",
+    [
+     "get",
+     "class"
+    ],
+    [
+     "hospital"
+    ],
+    true,
+    false
+   ],
+   "paint": {
+    "fill-color": "#FBE4E4"
    }
   },
   {
@@ -91,7 +119,7 @@
     false
    ],
    "paint": {
-    "fill-color": "#BFE6C2"
+    "fill-color": "#CBEBC9"
    }
   },
   {
@@ -112,7 +140,7 @@
     false
    ],
    "paint": {
-    "fill-color": "#AEDBB6"
+    "fill-color": "#BCE3BE"
    }
   },
   {
@@ -121,7 +149,7 @@
    "source": "openmaptiles",
    "source-layer": "park",
    "paint": {
-    "fill-color": "#BFE6C2",
+    "fill-color": "#CBEBC9",
     "fill-opacity": 0.8
    }
   },
@@ -131,7 +159,7 @@
    "source": "openmaptiles",
    "source-layer": "water",
    "paint": {
-    "fill-color": "#A9D8F2"
+    "fill-color": "#9CCFF2"
    }
   },
   {
@@ -140,7 +168,7 @@
    "source": "openmaptiles",
    "source-layer": "waterway",
    "paint": {
-    "line-color": "#A9D8F2",
+    "line-color": "#9CCFF2",
     "line-width": 2
    }
   },
@@ -174,7 +202,7 @@
    ],
    "minzoom": 14,
    "paint": {
-    "line-color": "#8C7B66",
+    "line-color": "#6B7280",
     "line-opacity": 0.22,
     "line-blur": 6,
     "line-width": [
@@ -234,7 +262,7 @@
    ],
    "minzoom": 14,
    "paint": {
-    "line-color": "#8C7B66",
+    "line-color": "#6B7280",
     "line-opacity": 0.22,
     "line-blur": 6,
     "line-width": [
@@ -247,7 +275,7 @@
       "zoom"
      ],
      10,
-     1.35,
+     1.62,
      16,
      17.55,
      19,
@@ -277,7 +305,65 @@
       "class"
      ],
      [
-      "primary",
+      "primary"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "minzoom": 14,
+   "paint": {
+    "line-color": "#6B7280",
+    "line-opacity": 0.22,
+    "line-blur": 6,
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     7,
+     1.35,
+     16,
+     20.25,
+     19,
+     67.5
+    ],
+    "line-translate": [
+     0,
+     3
+    ]
+   },
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   }
+  },
+  {
+   "id": "highway-shadow",
+   "type": "line",
+   "source": "openmaptiles",
+   "source-layer": "transportation",
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
       "trunk",
       "motorway"
      ],
@@ -295,7 +381,7 @@
    ],
    "minzoom": 14,
    "paint": {
-    "line-color": "#8C7B66",
+    "line-color": "#6B7280",
     "line-opacity": 0.22,
     "line-blur": 6,
     "line-width": [
@@ -307,12 +393,12 @@
      [
       "zoom"
      ],
-     7,
-     1.08,
+     6,
+     1.62,
      16,
-     20.25,
+     21.6,
      19,
-     70.2
+     72.9
     ],
     "line-translate": [
      0,
@@ -355,7 +441,7 @@
    ],
    "minzoom": 13,
    "paint": {
-    "line-color": "#DCD3C7",
+    "line-color": "#D5D8DE",
     "line-width": [
      "interpolate",
      [
@@ -408,7 +494,7 @@
    ],
    "minzoom": 13,
    "paint": {
-    "line-color": "#DCD3C7",
+    "line-color": "#D5D8DE",
     "line-width": [
      "interpolate",
      [
@@ -462,7 +548,7 @@
    ],
    "minzoom": 13,
    "paint": {
-    "line-color": "#DCD3C7",
+    "line-color": "#D5D8DE",
     "line-width": [
      "interpolate",
      [
@@ -473,7 +559,7 @@
       "zoom"
      ],
      10,
-     2.1799999999999997,
+     2.416,
      16,
      16.34,
      19,
@@ -499,7 +585,59 @@
       "class"
      ],
      [
-      "primary",
+      "primary"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "minzoom": 13,
+   "paint": {
+    "line-color": "#EFC968",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     7,
+     2.1799999999999997,
+     16,
+     18.7,
+     19,
+     60.0
+    ]
+   },
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   }
+  },
+  {
+   "id": "highway-casing",
+   "type": "line",
+   "source": "openmaptiles",
+   "source-layer": "transportation",
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
       "trunk",
       "motorway"
      ],
@@ -517,7 +655,7 @@
    ],
    "minzoom": 13,
    "paint": {
-    "line-color": "#E6C2A2",
+    "line-color": "#EDB24A",
     "line-width": [
      "interpolate",
      [
@@ -527,12 +665,12 @@
      [
       "zoom"
      ],
-     7,
-     1.944,
+     6,
+     2.416,
      16,
-     18.7,
+     19.88,
      19,
-     62.36
+     64.72
     ]
    },
    "layout": {
@@ -675,7 +813,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#FFF8EF",
+    "line-color": "#FFFFFF",
     "line-width": [
      "interpolate",
      [
@@ -686,7 +824,7 @@
       "zoom"
      ],
      10,
-     1,
+     1.2,
      16,
      13,
      19,
@@ -712,7 +850,58 @@
       "class"
      ],
      [
-      "primary",
+      "primary"
+     ],
+     true,
+     false
+    ],
+    [
+     "!=",
+     [
+      "get",
+      "brunnel"
+     ],
+     "tunnel"
+    ]
+   ],
+   "paint": {
+    "line-color": "#FDE9A9",
+    "line-width": [
+     "interpolate",
+     [
+      "exponential",
+      1.5
+     ],
+     [
+      "zoom"
+     ],
+     7,
+     1,
+     16,
+     15,
+     19,
+     50
+    ]
+   },
+   "layout": {
+    "line-cap": "round",
+    "line-join": "round"
+   }
+  },
+  {
+   "id": "highway",
+   "type": "line",
+   "source": "openmaptiles",
+   "source-layer": "transportation",
+   "filter": [
+    "all",
+    [
+     "match",
+     [
+      "get",
+      "class"
+     ],
+     [
       "trunk",
       "motorway"
      ],
@@ -729,7 +918,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#F6DCC4",
+    "line-color": "#FCD975",
     "line-width": [
      "interpolate",
      [
@@ -739,12 +928,12 @@
      [
       "zoom"
      ],
-     7,
-     0.8,
+     6,
+     1.2,
      16,
-     15,
+     16,
      19,
-     52
+     54
     ]
    },
    "layout": {
@@ -787,7 +976,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#B7A9C9",
+    "line-color": "#B9BCC4",
     "line-width": [
      "interpolate",
      [
@@ -845,7 +1034,7 @@
    "source-layer": "building",
    "minzoom": 15,
    "paint": {
-    "fill-color": "#8C7B66",
+    "fill-color": "#6B7280",
     "fill-opacity": 0.2,
     "fill-translate": [
      7,
@@ -874,15 +1063,11 @@
       6
      ],
      0,
-     "#FFE8D1",
-     8,
-     "#FFE3C8",
+     "#EDEBE7",
      14,
-     "#DED3F6",
-     24,
-     "#CCE1F8",
+     "#E6E7EC",
      60,
-     "#C4EADF"
+     "#D7DCE6"
     ],
     "fill-extrusion-height": [
      "interpolate",
@@ -917,59 +1102,13 @@
    }
   },
   {
-   "id": "landmarks",
-   "type": "symbol",
-   "source": "openmaptiles",
-   "source-layer": "poi",
-   "filter": [
-    "match",
-    [
-     "get",
-     "class"
-    ],
-    [
-     "place_of_worship",
-     "hospital",
-     "pharmacy",
-     "fuel",
-     "park"
-    ],
-    true,
-    false
-   ],
-   "minzoom": 16,
-   "paint": {
-    "text-color": "#2F7D74",
-    "text-halo-color": "#FFFFFF",
-    "text-halo-width": 2
-   },
-   "layout": {
-    "text-field": [
-     "coalesce",
-     [
-      "get",
-      "name:ar"
-     ],
-     [
-      "get",
-      "name"
-     ]
-    ],
-    "text-font": [
-     "Noto Sans Regular"
-    ],
-    "text-size": 12,
-    "text-max-width": 8
-   }
-  },
-  {
    "id": "street-names",
    "type": "symbol",
    "source": "openmaptiles",
    "source-layer": "transportation_name",
    "minzoom": 14,
    "paint": {
-    "text-color": "#4A5A63",
+    "text-color": "#565D66",
     "text-halo-color": "#FFFFFF",
     "text-halo-width": 2.2
    },
@@ -1063,6 +1202,305 @@
      17
     ],
     "text-max-width": 8
+   }
+  },
+  {
+   "id": "places-main",
+   "type": "symbol",
+   "source": "places",
+   "minzoom": 14,
+   "filter": [
+    "match",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "mosque",
+     "hospital",
+     "fuel",
+     "college",
+     "park",
+     "government"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "icon-image": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "restaurant",
+     "restaurant",
+     "cafe",
+     "cafe",
+     "shop",
+     "shop",
+     "bank",
+     "bank",
+     "hotel",
+     "lodging",
+     "mosque",
+     "religious_muslim",
+     "church",
+     "religious_christian",
+     "school",
+     "school",
+     "college",
+     "college",
+     "government",
+     "town_hall",
+     "library",
+     "library",
+     "hospital",
+     "hospital",
+     "clinic",
+     "doctors",
+     "pharmacy",
+     "pharmacy",
+     "park",
+     "park",
+     "fuel",
+     "fuel",
+     "parking",
+     "parking",
+     "dot_11"
+    ],
+    "icon-size": 0.95,
+    "text-field": [
+     "get",
+     "name"
+    ],
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-size": 11.5,
+    "text-anchor": "top",
+    "text-offset": [
+     0,
+     1.0
+    ],
+    "text-max-width": 8,
+    "text-optional": true,
+    "icon-padding": 6,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "mosque",
+      "hospital",
+      "fuel",
+      "college",
+      "park",
+      "government"
+     ],
+     0,
+     1
+    ]
+   },
+   "paint": {
+    "text-color": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "restaurant",
+     "#B4610A",
+     "cafe",
+     "#B4610A",
+     "shop",
+     "#3F5FB8",
+     "bank",
+     "#3F5FB8",
+     "hotel",
+     "#8A4FA8",
+     "mosque",
+     "#6D5446",
+     "church",
+     "#6D5446",
+     "school",
+     "#6D5446",
+     "college",
+     "#6D5446",
+     "government",
+     "#6D5446",
+     "library",
+     "#6D5446",
+     "hospital",
+     "#B3372A",
+     "clinic",
+     "#B3372A",
+     "pharmacy",
+     "#B3372A",
+     "park",
+     "#3C7D2A",
+     "fuel",
+     "#1F6FB2",
+     "parking",
+     "#1F6FB2",
+     "#565D66"
+    ],
+    "text-halo-color": "#FFFFFF",
+    "text-halo-width": 1.8
+   }
+  },
+  {
+   "id": "places-near",
+   "type": "symbol",
+   "source": "places",
+   "minzoom": 15.5,
+   "filter": [
+    "match",
+    [
+     "get",
+     "kind"
+    ],
+    [
+     "restaurant",
+     "cafe",
+     "shop",
+     "bank",
+     "hotel",
+     "church",
+     "school",
+     "library",
+     "clinic",
+     "pharmacy",
+     "parking"
+    ],
+    true,
+    false
+   ],
+   "layout": {
+    "icon-image": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "restaurant",
+     "restaurant",
+     "cafe",
+     "cafe",
+     "shop",
+     "shop",
+     "bank",
+     "bank",
+     "hotel",
+     "lodging",
+     "mosque",
+     "religious_muslim",
+     "church",
+     "religious_christian",
+     "school",
+     "school",
+     "college",
+     "college",
+     "government",
+     "town_hall",
+     "library",
+     "library",
+     "hospital",
+     "hospital",
+     "clinic",
+     "doctors",
+     "pharmacy",
+     "pharmacy",
+     "park",
+     "park",
+     "fuel",
+     "fuel",
+     "parking",
+     "parking",
+     "dot_11"
+    ],
+    "icon-size": 0.95,
+    "text-field": [
+     "get",
+     "name"
+    ],
+    "text-font": [
+     "Noto Sans Bold"
+    ],
+    "text-size": 11.5,
+    "text-anchor": "top",
+    "text-offset": [
+     0,
+     1.0
+    ],
+    "text-max-width": 8,
+    "text-optional": true,
+    "icon-padding": 6,
+    "symbol-sort-key": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     [
+      "mosque",
+      "hospital",
+      "fuel",
+      "college",
+      "park",
+      "government"
+     ],
+     0,
+     1
+    ]
+   },
+   "paint": {
+    "text-color": [
+     "match",
+     [
+      "get",
+      "kind"
+     ],
+     "restaurant",
+     "#B4610A",
+     "cafe",
+     "#B4610A",
+     "shop",
+     "#3F5FB8",
+     "bank",
+     "#3F5FB8",
+     "hotel",
+     "#8A4FA8",
+     "mosque",
+     "#6D5446",
+     "church",
+     "#6D5446",
+     "school",
+     "#6D5446",
+     "college",
+     "#6D5446",
+     "government",
+     "#6D5446",
+     "library",
+     "#6D5446",
+     "hospital",
+     "#B3372A",
+     "clinic",
+     "#B3372A",
+     "pharmacy",
+     "#B3372A",
+     "park",
+     "#3C7D2A",
+     "fuel",
+     "#1F6FB2",
+     "parking",
+     "#1F6FB2",
+     "#565D66"
+    ],
+    "text-halo-color": "#FFFFFF",
+    "text-halo-width": 1.8
    }
   }
  ]

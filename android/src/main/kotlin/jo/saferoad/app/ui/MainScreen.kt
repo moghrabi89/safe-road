@@ -208,6 +208,16 @@ private val KINDS = mapOf(
     "park" to Kind("حديقة", Icons.Rounded.Park, Color(0xFF4CA64C)),
     "pharmacy" to Kind("صيدلية", Icons.Rounded.LocalPharmacy, Color(0xFF7C6BD6)),
     "hospital" to Kind("مستشفى", Icons.Rounded.LocalHospital, Color(0xFFE8664F)),
+    "restaurant" to Kind("مطعم", Icons.Rounded.Place, Color(0xFFEE9A2E)),
+    "shop" to Kind("متجر", Icons.Rounded.Place, Color(0xFF3F8FD6)),
+    "school" to Kind("مدرسة", Icons.Rounded.Place, Color(0xFFA9775A)),
+    "college" to Kind("جامعة", Icons.Rounded.Place, Color(0xFFA9775A)),
+    "hotel" to Kind("فندق", Icons.Rounded.Place, Color(0xFF7C6BD6)),
+    "bank" to Kind("بنك", Icons.Rounded.Place, Color(0xFF3F8FD6)),
+    "government" to Kind("دائرة حكومية", Icons.Rounded.Place, Color(0xFFA9775A)),
+    "clinic" to Kind("عيادة", Icons.Rounded.LocalHospital, Color(0xFFE8664F)),
+    "church" to Kind("كنيسة", Icons.Rounded.Place, Color(0xFFA9775A)),
+    "library" to Kind("مكتبة", Icons.Rounded.Place, Color(0xFFA9775A)),
 )
 
 fun describe(place: Place): String =

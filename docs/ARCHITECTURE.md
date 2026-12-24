@@ -47,7 +47,7 @@ tools/build_data.py ──► data/jordan.srg + data/places.srp
 
 ## التصميم
 - نمط الخريطة خاص بالتطبيق ويُولَّد بـ`python tools/build_style.py` إلى `android/src/main/assets/soft_style.json`:
-  مبانٍ مجسمة بظلال، شوارع ناعمة، والطرق الرئيسية باهتة.
+  ألوان قريبة من خرائط جوجل، مبانٍ مجسمة بظلال، وأيقونات أماكن من فهرس التطبيق (الأيقونات من OpenFreeMap).
 - مكوّنات «3D الناعم» في `ui/Soft.kt`، وخيارات التجنب في `ui/Choices.kt`.
 
 ## تحديث الخرائط
