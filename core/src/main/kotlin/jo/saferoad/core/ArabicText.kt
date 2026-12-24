@@ -51,5 +51,15 @@ object ArabicText {
         Hazard.BRIDGE -> "جسر"
         Hazard.MARKED -> "شارع طلبت تجنبه"
         Hazard.ROUNDABOUT -> "دوار"
+        Hazard.TRIGGER -> "مكان طلبت الابتعاد عنه"
+        Hazard.STEEP -> "منحدر شديد"
+    }
+
+    fun spot(kind: SpotKind): String = when (kind) {
+        SpotKind.ROUNDABOUT -> "دوار"
+        SpotKind.CROSSING -> "قطع طريق رئيسي دون إشارة"
+        SpotKind.SIGNAL_CROSSING -> "قطع طريق رئيسي عند إشارة ضوئية"
+        SpotKind.BRIDGE -> "جسر"
+        SpotKind.STEEP -> "منحدر شديد"
     }
 }

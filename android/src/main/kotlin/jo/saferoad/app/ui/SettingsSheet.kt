@@ -6,33 +6,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import jo.saferoad.app.Settings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsSheet(settings: Settings, onChange: (Settings) -> Unit, onDismiss: () -> Unit) {
+fun SettingsSheet(settings: Settings, onChange: (Settings) -> Unit, onShare: (String) -> Unit = {}, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Palette.Panel) {
-        SettingsContent(settings, onChange)
+        SettingsContent(settings, onChange, onShare)
     }
 }
 
 @Composable
-fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit) {
+fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit, onShare: (String) -> Unit = {}) {
     val avoid = settings.avoid
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
@@ -54,6 +51,7 @@ fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit) {
                 TextButton({ onChange(settings.copy(home = null, work = null, recents = emptyList())) }) { Text("مسحها") }
             }
         }
+        SupportSettings(settings, onChange, onShare)
         OutlinedTextField(
             value = settings.serverUrl,
             onValueChange = { onChange(settings.copy(serverUrl = it.trim())) },
@@ -67,17 +65,5 @@ fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = Palette.Muted,
         )
-    }
-}
-
-@Composable
-private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f))
-        Switch(checked, onCheckedChange = null)
     }
 }

@@ -2,6 +2,7 @@ package jo.saferoad.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import jo.saferoad.core.Daylight
 import jo.saferoad.core.LatLng
 import jo.saferoad.core.Navigator
 import jo.saferoad.core.Place
@@ -21,10 +22,14 @@ import kotlinx.coroutines.launch
 /** How many past destinations are kept. */
 private const val RECENTS = 5
 
+/** How many trips the journal keeps. */
+private const val JOURNAL = 200
+
 class AppViewModel(
     private val engine: Engine,
     private val store: SettingsStore,
     private val speak: (String) -> Unit,
+    private val now: () -> Long = System::currentTimeMillis,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(UiState(settings = store.load()))
     val state = mutableState.asStateFlow()
@@ -36,6 +41,8 @@ class AppViewModel(
     private var offRouteFixes = 0
     private var arrived = false
     private var heading: Double? = null
+    /** The trip being driven, kept for the journal. */
+    private var trip: TripRecord? = null
 
     init {
         viewModelScope.launch {
@@ -80,7 +87,7 @@ class AppViewModel(
                 destination = place,
                 // Keep the first real destination even when the driver changes rest stop.
                 afterStop = if (stopping) it.afterStop ?: it.destination else null,
-                pressed = null, query = "", results = emptyList(), resting = false,
+                pressed = null, query = "", results = emptyList(), resting = false, panic = false, tour = null,
             )
         }
         plan(keepNavigating = state.value.screen == Screen.NAVIGATING)
@@ -138,7 +145,9 @@ class AppViewModel(
         routeJob = viewModelScope.launch {
             mutableState.update { it.copy(busy = true, message = null, choosing = false) }
             val moving = heading.takeIf { keepNavigating }
-            val request = RouteRequest(start, destination.location, current.settings.avoid, moving)
+            val request = RouteRequest(
+                start, destination.location, current.settings.avoid, moving, current.settings.practice,
+            )
             if (keepNavigating) replace(request, current.kind) else offer(request)
         }
     }
@@ -149,7 +158,8 @@ class AppViewModel(
         mutableState.update {
             it.copy(
                 busy = false, options = found.options, kind = best.kind, route = best.route,
-                screen = Screen.PREVIEW,
+                screen = Screen.PREVIEW, tour = null,
+                dark = Daylight.isDark(now() + (best.route.seconds * 1000).toLong(), request.to),
             )
         }
     }
@@ -208,7 +218,11 @@ class AppViewModel(
         routeJob = viewModelScope.launch {
             mutableState.update { it.copy(busy = true, message = null) }
             val found = guarded {
-                engine.routes(RouteRequest(position, destination.location, current.settings.avoid, heading))
+                engine.routes(
+                    RouteRequest(
+                        position, destination.location, current.settings.avoid, heading, current.settings.practice,
+                    ),
+                )
             }
             if (found == null || found.options.isEmpty()) return@launch explain(found?.failure)
             mutableState.update { it.copy(busy = false, choosing = true, options = found.options) }
@@ -226,7 +240,13 @@ class AppViewModel(
         }
         follow(route)
         current.destination?.let(::remember)
-        mutableState.update { it.copy(screen = Screen.NAVIGATING, customStart = null, message = null) }
+        trip = TripRecord(
+            at = now(), meters = route.meters.toInt(), before = current.before,
+            practice = current.kind == RouteKind.PRACTICE, role = current.settings.role,
+        )
+        mutableState.update {
+            it.copy(screen = Screen.NAVIGATING, customStart = null, message = null, tour = null, review = null)
+        }
         say("سنسير معاً بهدوء. يمكنك التوقف متى شئت.")
     }
 
@@ -242,7 +262,7 @@ class AppViewModel(
 
     private fun follow(route: jo.saferoad.core.Route) {
         navigator = Navigator(route)
-        guide = VoiceGuide()
+        guide = VoiceGuide(state.value.settings.role)
         offRouteFixes = 0
         arrived = false
         mutableState.update { it.copy(progress = null) }
@@ -270,6 +290,7 @@ class AppViewModel(
 
     fun rest() {
         val position = state.value.position ?: return
+        trip = trip?.let { it.copy(stops = it.stops + 1) }
         mutableState.update { it.copy(resting = true, choosing = false, restStops = emptyList()) }
         say("لا بأس. توقف في أول مكان آمن، ثم تنفّس معي.")
         viewModelScope.launch {
@@ -298,12 +319,64 @@ class AppViewModel(
         }
     }
 
+    /**
+     * Opens the calm screen. During a trip this is also a stop: warnings wait and nearby
+     * places to pull over are looked up.
+     */
+    fun panic() {
+        val current = state.value
+        if (current.screen == Screen.NAVIGATING) {
+            trip = trip?.let { it.copy(panics = it.panics + 1) }
+            if (!current.resting) rest()
+        } else {
+            current.position?.let { here ->
+                viewModelScope.launch {
+                    val stops = engine.restStops(here, current.settings.avoid)
+                    mutableState.update { it.copy(restStops = stops) }
+                }
+            }
+        }
+        mutableState.update { it.copy(panic = true, choosing = false, pressed = null) }
+    }
+
+    fun closePanic() {
+        if (state.value.resting) resume()
+        mutableState.update { it.copy(panic = false) }
+    }
+
+    /** Marks where the accident happened, or another place to keep well away from. */
+    fun avoidPlace(point: LatLng) {
+        val settings = state.value.settings
+        mutableState.update { it.copy(pressed = null) }
+        updateSettings(settings.copy(avoid = settings.avoid.copy(zones = (settings.avoid.zones + point).takeLast(20))))
+        mutableState.update { it.copy(message = "تم. سأبتعد عن هذا المكان وما حوله قدر الإمكان.") }
+    }
+
+    fun rateBefore(value: Int?) = mutableState.update { it.copy(before = value) }
+
+    /** Stores the finished trip, with or without a rating. */
+    fun rateAfter(value: Int?) {
+        val record = state.value.review ?: return
+        val settings = state.value.settings
+        val journal = (listOf(record.copy(after = value)) + settings.journal).take(JOURNAL)
+        mutableState.update { it.copy(review = null) }
+        updateSettings(settings.copy(journal = journal))
+    }
+
+    /** Steps through what is ahead on the map; null closes the tour. */
+    fun tour(index: Int?) = mutableState.update { it.copy(tour = index) }
+
     /** Ends guidance, for example from the notification. */
     fun endTrip() {
         if (state.value.screen != Screen.NAVIGATING) return
         routeJob?.cancel()
+        val finished = trip.takeIf { state.value.settings.tracking }
+        trip = null
         mutableState.update {
-            it.copy(screen = Screen.PREVIEW, progress = null, busy = false, resting = false, choosing = false)
+            it.copy(
+                screen = Screen.PREVIEW, progress = null, busy = false, resting = false, choosing = false,
+                panic = false, review = finished, before = null,
+            )
         }
     }
 
@@ -311,6 +384,9 @@ class AppViewModel(
     fun back(): Boolean {
         val current = state.value
         when {
+            current.panic -> closePanic()
+            current.review != null -> rateAfter(null)
+            current.tour != null -> tour(null)
             current.pressed != null -> dismissPressed()
             current.choosing -> closeOptions()
             current.saving != null -> pickFor(null)
@@ -322,7 +398,7 @@ class AppViewModel(
                     it.copy(
                         screen = Screen.EXPLORE, route = null, options = emptyList(), destination = null,
                         afterStop = null,
-                        busy = false, message = null,
+                        busy = false, message = null, tour = null, before = null, dark = false,
                     )
                 }
             }
@@ -333,7 +409,10 @@ class AppViewModel(
     }
 
     fun updateSettings(settings: Settings) {
-        val replan = settings.avoid != state.value.settings.avoid && state.value.destination != null
+        val old = state.value.settings
+        val replan = (settings.avoid != old.avoid || settings.practice != old.practice) &&
+            state.value.destination != null
+        if (settings.role != old.role) guide = VoiceGuide(settings.role)
         store.save(settings)
         mutableState.update { it.copy(settings = settings) }
         if (replan) plan(keepNavigating = state.value.screen == Screen.NAVIGATING)

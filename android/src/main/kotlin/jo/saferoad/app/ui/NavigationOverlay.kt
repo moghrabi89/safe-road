@@ -1,12 +1,5 @@
 package jo.saferoad.app.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.AltRoute
@@ -28,10 +21,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PauseCircle
@@ -47,10 +38,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -90,9 +79,7 @@ fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel, openSett
         }
     }
 
-    if (state.resting) {
-        RestPanel(state, viewModel, Modifier.align(Alignment.BottomCenter))
-    } else if (state.choosing) {
+    if (state.choosing) {
         SoftCard(Modifier.align(Alignment.BottomCenter).fillMaxWidth().heightIn(max = 440.dp)) {
             Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +114,7 @@ fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel, openSett
                 SoftIconButton(Icons.Rounded.Close, "إنهاء الرحلة", { viewModel.back() })
             }
             Spacer(Modifier.height(12.dp))
-            RaisedButton("أريد أن أتوقف", viewModel::rest, Modifier.fillMaxWidth(), Icons.Rounded.PauseCircle)
+            RaisedButton("أريد أن أتوقف", viewModel::panic, Modifier.fillMaxWidth(), Icons.Rounded.PauseCircle)
         }
     }
 }
@@ -172,72 +159,5 @@ private fun InstructionCard(progress: Progress?) {
                 }
             }
         }
-    }
-}
-
-/** Breathing exercise plus places to pull over. */
-@Composable
-fun RestPanel(state: UiState, viewModel: AppViewModel, modifier: Modifier) {
-    SoftCard(modifier.fillMaxWidth()) {
-        Column(
-            Modifier.verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("أنت بخير. توقف في مكان آمن أولاً.", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            BreathingCircle()
-            state.restStops.take(3).forEach { place -> PlaceRow(place) { viewModel.choose(place) } }
-            state.position?.let { here ->
-                TextButton({ viewModel.avoidStreet(here) }) { Text("تجنّب الشارع الذي أنا فيه مستقبلاً") }
-            }
-            RaisedButton("أنا جاهز للمتابعة", viewModel::resume, Modifier.fillMaxWidth(), Icons.AutoMirrored.Rounded.ArrowBack)
-        }
-    }
-}
-
-/** Four seconds in, four held, six out: a slow exhale helps the body settle. */
-@Composable
-private fun BreathingCircle() {
-    val transition = rememberInfiniteTransition(label = "breathing")
-    val size by transition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0.55f,
-        animationSpec = infiniteRepeatable(
-            keyframes {
-                durationMillis = 14_000
-                0.55f at 0 using FastOutSlowInEasing
-                1f at 4_000
-                1f at 8_000 using FastOutSlowInEasing
-                0.55f at 14_000
-            },
-            RepeatMode.Restart,
-        ),
-        label = "size",
-    )
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 14f,
-        animationSpec = infiniteRepeatable(tween(14_000, easing = androidx.compose.animation.core.LinearEasing)),
-        label = "phase",
-    )
-    Box(Modifier.size(150.dp), contentAlignment = Alignment.Center) {
-        // Soft rings that swell with the breath, around a glossy sphere.
-        Box(Modifier.size(150.dp).scale(size).background(Palette.BrandLight.copy(alpha = 0.16f), CircleShape))
-        Box(Modifier.size(122.dp).scale(size).background(Palette.BrandLight.copy(alpha = 0.28f), CircleShape))
-        Box(
-            Modifier.size(94.dp).scale(0.7f + size * 0.3f)
-                .softShadow(47.dp, Palette.Brand.copy(alpha = 0.5f), 18.dp, 8.dp)
-                .background(Brush.radialGradient(listOf(Color(0xFF9BF0E1), Palette.Brand)), CircleShape),
-        )
-        Text(
-            when {
-                phase < 4 -> "شهيق"
-                phase < 8 -> "احبس"
-                else -> "زفير"
-            },
-            color = Color.White,
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.Bold,
-        )
     }
 }

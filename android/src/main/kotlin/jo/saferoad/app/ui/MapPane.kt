@@ -1,5 +1,7 @@
 package jo.saferoad.app.ui
 
+import org.maplibre.android.style.layers.CircleLayer
+import jo.saferoad.app.ahead
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -132,6 +134,18 @@ fun MapPane(
         }
         style?.let { drawRoute(it, state.route, state.kind, others) }
     }
+    // While looking ahead, the camera goes to the point being described.
+    val looking = state.tour?.let { index -> state.route?.let { ahead(it).getOrNull(index)?.at } }
+    LaunchedEffect(style, looking) {
+        style?.source("focus")?.setGeoJson(
+            FeatureCollection.fromFeatures(
+                listOfNotNull(looking).map { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) },
+            ),
+        )
+        if (looking != null) {
+            map?.animateCamera(CameraUpdateFactory.newLatLngZoom(MapPoint(looking.lat, looking.lon), 16.5), 900)
+        }
+    }
     LaunchedEffect(style, state.position, state.destination, state.customStart) {
         style?.source("me")?.setGeoJson(points(state.position ?: state.customStart))
         style?.source("goal")?.setGeoJson(points(state.destination?.location))
@@ -183,7 +197,7 @@ private fun Style.source(id: String) = getSourceAs<GeoJsonSource>(id)
 private fun addOverlayLayers(style: Style, density: Float) {
     // Line metrics let the chosen route fade from one shade to another along its length.
     style.addSource(GeoJsonSource("route", GeoJsonOptions().withLineMetrics(true)))
-    for (id in listOf("others", "hazards", "me", "goal")) style.addSource(GeoJsonSource(id))
+    for (id in listOf("others", "hazards", "focus", "me", "goal")) style.addSource(GeoJsonSource(id))
     fun line(id: String, source: String, width: Float, vararg extra: PropertyValue<*>) =
         style.addLayerBelow(
             LineLayer(id, source).withProperties(
@@ -203,6 +217,14 @@ private fun addOverlayLayers(style: Style, density: Float) {
     line("route-shade", "route", 12f)
     line("route-line", "route", 8.5f)
     // Dashes, so that an unwanted stretch stands out on a route of any colour.
+    style.addLayer(
+        CircleLayer("focus-ring", "focus").withProperties(
+            PropertyFactory.circleRadius(18f),
+            PropertyFactory.circleColor(Color.parseColor("#33109E8C")),
+            PropertyFactory.circleStrokeWidth(4f),
+            PropertyFactory.circleStrokeColor(Color.parseColor("#109E8C")),
+        ),
+    )
     line("hazard-edge", "hazards", 10f, color("#FFFFFF"))
     line("hazard-line", "hazards", 7f, color("#7A1F1F"), PropertyFactory.lineDasharray(arrayOf(0.8f, 1.2f)))
 

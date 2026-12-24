@@ -25,6 +25,7 @@ HEADER = '[out:json][timeout:900][maxsize:1073741824];area["ISO3166-1"="JO"]["ad
 QUERIES = {
     "roads": f'way["highway"~"{DRIVABLE}"](area.jo);out body qt;>;out skel qt;',
     "restrictions": 'relation["type"="restriction"](area.jo);out body;',
+    "signals": 'node["highway"="traffic_signals"](area.jo);out body qt;',
     "places": (
         '(nwr["place"~"^(city|town|village|hamlet|suburb|neighbourhood|quarter)$"]["name"](area.jo);'
         'nwr["amenity"]["name"](area.jo);nwr["shop"]["name"](area.jo);nwr["office"]["name"](area.jo);'

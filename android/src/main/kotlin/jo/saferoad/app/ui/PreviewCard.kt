@@ -1,5 +1,13 @@
 package jo.saferoad.app.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import jo.saferoad.app.counts
+import jo.saferoad.app.ahead
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,8 +42,13 @@ fun warnings(route: Route): List<String> = route.exposures.groupBy { it.hazard }
 @Composable
 fun PreviewCard(state: UiState, viewModel: AppViewModel, openSettings: () -> Unit, modifier: Modifier) {
     val route = state.route ?: return
-    SoftCard(modifier.fillMaxWidth().heightIn(max = 560.dp)) {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    var rating by rememberSaveable { mutableStateOf(false) }
+    SoftCard(modifier.fillMaxWidth().heightIn(max = 580.dp)) {
+        // The details scroll; the way to set off never leaves the screen.
+        Column(
+            Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text("وجهتك", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
@@ -49,19 +62,37 @@ fun PreviewCard(state: UiState, viewModel: AppViewModel, openSettings: () -> Uni
                 SoftIconButton(Icons.Rounded.Tune, "ما الذي تتجنبه", openSettings)
                 SoftIconButton(Icons.Rounded.Close, "إغلاق", { viewModel.back() })
             }
-            RouteChoices(state.options, state.kind, viewModel::select)
-            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             val warnings = warnings(route)
             if (warnings.isEmpty()) {
                 Notice("طريقك خالٍ مما اخترت تجنبه.")
             } else {
                 warnings.forEach { Notice(it, warning = true) }
             }
+            RouteChoices(state.options, state.kind, viewModel::select)
+            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(counts(route), style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+            if (ahead(route).isNotEmpty()) {
+                TextButton({ viewModel.tour(0) }) { Text("ماذا ينتظرني؟ استعرضه على الخريطة") }
+            }
+            if (state.dark) Notice("ستصل بعد حلول الظلام.", warning = true)
             state.message?.let { Notice(it, warning = true) }
             state.afterStop?.let {
                 TextButton(viewModel::continueTrip) { Text("أكمل إلى ${it.name}") }
             }
-            RaisedButton("ابدأ بهدوء", viewModel::startNavigation, Modifier.fillMaxWidth(), Icons.Rounded.Navigation)
         }
+        Spacer(Modifier.height(6.dp))
+        if (rating) {
+            Text("كيف تشعر الآن؟ 1 هادئ، 10 متوتر", style = MaterialTheme.typography.bodySmall)
+            RatingRow(state.before, { viewModel.rateBefore(it); rating = false })
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            if (state.settings.tracking) {
+                TextButton({ rating = !rating }) {
+                    Text(state.before?.let { "توتري الآن: $it" } ?: "قيّم توتري (اختياري)")
+                }
+            }
+            PanicButton(viewModel)
+        }
+        RaisedButton("ابدأ بهدوء", viewModel::startNavigation, Modifier.fillMaxWidth(), Icons.Rounded.Navigation)
     }
 }

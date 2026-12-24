@@ -4,6 +4,8 @@ import android.content.SharedPreferences
 import androidx.core.content.edit
 import jo.saferoad.core.AvoidOptions
 import jo.saferoad.core.Place
+import jo.saferoad.core.Practice
+import jo.saferoad.core.TripRole
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
@@ -25,6 +27,15 @@ class PreferencesStore(private val preferences: SharedPreferences) : SettingsSto
         recents = preferences.getString("recents", null)
             ?.let { runCatching { Json.decodeFromString(ListSerializer(Place.serializer()), it) }.getOrNull() }
             ?: emptyList(),
+        role = TripRole.entries.firstOrNull { it.name == preferences.getString("role", null) } ?: TripRole.DRIVER,
+        contactName = preferences.getString("contactName", "").orEmpty(),
+        contactPhone = preferences.getString("contactPhone", "").orEmpty(),
+        tracking = preferences.getBoolean("tracking", true),
+        journal = preferences.getString("journal", null)
+            ?.let { runCatching { Json.decodeFromString(ListSerializer(TripRecord.serializer()), it) }.getOrNull() }
+            ?: emptyList(),
+        practice = preferences.getString("practice", null)
+            ?.let { runCatching { Json.decodeFromString(Practice.serializer(), it) }.getOrNull() },
     )
 
     override fun save(settings: Settings) = preferences.edit {
@@ -35,6 +46,12 @@ class PreferencesStore(private val preferences: SharedPreferences) : SettingsSto
         putString("home", settings.home?.let { Json.encodeToString(Place.serializer(), it) })
         putString("work", settings.work?.let { Json.encodeToString(Place.serializer(), it) })
         putString("recents", Json.encodeToString(ListSerializer(Place.serializer()), settings.recents))
+        putString("role", settings.role.name)
+        putString("contactName", settings.contactName)
+        putString("contactPhone", settings.contactPhone)
+        putBoolean("tracking", settings.tracking)
+        putString("journal", Json.encodeToString(ListSerializer(TripRecord.serializer()), settings.journal))
+        putString("practice", settings.practice?.let { Json.encodeToString(Practice.serializer(), it) })
         Unit
     }
 

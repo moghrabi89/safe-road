@@ -41,7 +41,7 @@ class Download(val status: Int, val body: ByteArray, val gzipped: Boolean)
 private const val SERVER = "https://tiles.openfreemap.org"
 
 /** Required by the server's terms: an identifier of this app. */
-private const val USER_AGENT = "SafeRoad/1.5 (Android; jo.saferoad.app)"
+private const val USER_AGENT = "SafeRoad/1.6 (Android; jo.saferoad.app)"
 private const val PARALLEL = 4
 private val FONTS = listOf("Noto Sans Regular", "Noto Sans Bold")
 

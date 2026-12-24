@@ -15,6 +15,19 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
         val turnDistances = ArrayList<Double>()
         var roundaboutStep = -1
         var exits = 0
+        val spots = ArrayList<Spot>()
+        var steepBefore = false
+        var bridgeBefore = false
+
+        /** A divided road is crossed in two halves; that is one crossing to the driver. */
+        fun crossing(kind: SpotKind, point: Int) {
+            val last = spots.lastOrNull { it.kind == SpotKind.CROSSING || it.kind == SpotKind.SIGNAL_CROSSING }
+            if (last != null && meters - last.meters < SAME_CROSSING) {
+                if (kind == SpotKind.SIGNAL_CROSSING) spots[spots.indexOf(last)] = last.copy(kind = kind)
+            } else {
+                spots.add(Spot(kind, point, meters))
+            }
+        }
 
         path.forEachIndexed { index, directed ->
             val edge = directed shr 1
@@ -28,6 +41,11 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
                 points.addAll(shape)
             } else {
                 val before = path[index - 1]
+                val node = graph.head(before)
+                if (graph.crosses(node, before shr 1, edge, model.crossingLimit)) {
+                    val lights = graph.isSignalled(node)
+                    crossing(if (lights) SpotKind.SIGNAL_CROSSING else SpotKind.CROSSING, points.size - 1)
+                }
                 val wasRound = graph.has(before shr 1, EdgeFlag.ROUNDABOUT)
                 val isRound = graph.has(edge, EdgeFlag.ROUNDABOUT)
                 // Each way out that is passed counts as an exit.
@@ -37,6 +55,7 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
                 when {
                     isRound && !wasRound -> {
                         roundaboutStep = turns.size
+                        spots.add(Spot(SpotKind.ROUNDABOUT, points.size - 1, meters))
                         exits = 0
                         turns.add(Step(Maneuver.ROUNDABOUT, "", points.size - 1, 0.0))
                         turnDistances.add(meters)
@@ -53,6 +72,13 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
                 }
                 points.addAll(shape.drop(1))
             }
+
+            val steep = graph.has(edge, EdgeFlag.STEEP)
+            if (steep && !steepBefore) spots.add(Spot(SpotKind.STEEP, first, meters))
+            steepBefore = steep
+            val bridge = graph.has(edge, EdgeFlag.BRIDGE)
+            if (bridge && !bridgeBefore) spots.add(Spot(SpotKind.BRIDGE, first, meters))
+            bridgeBefore = bridge
 
             val hazard = model.hazard(edge)
             if (hazard != null && length > 0) {
@@ -74,7 +100,7 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
         val steps = turns.mapIndexed { i, step ->
             step.copy(meters = if (i < turns.lastIndex) turnDistances[i + 1] - turnDistances[i] else 0.0)
         }
-        return Route(points, meters, seconds, exposures, steps)
+        return Route(points, meters, seconds, exposures, steps, spots)
     }
 
     /**
@@ -184,5 +210,6 @@ internal class RouteBuilder(private val graph: Graph, private val model: CostMod
         const val TURN_BEFORE = 20.0
         const val TURN_AFTER = 45.0
         const val MEDIAN_WIDTH = 30.0
+        const val SAME_CROSSING = 45.0
     }
 }

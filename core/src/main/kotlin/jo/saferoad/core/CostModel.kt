@@ -14,6 +14,11 @@ class CostModel(
     private val marked: Set<Int> = emptySet(),
     /** Edges made a little dearer, to find a way over other streets. */
     private val penalised: Set<Int> = emptySet(),
+    /** Edges around the places the driver keeps away from. */
+    private val zoned: Set<Int> = emptySet(),
+    /** A kind of road being practised: costs [easedFactor] instead of being shunned. */
+    val eased: Hazard? = null,
+    private val easedFactor: Double = 1.0,
 ) {
     private val strong = if (options.strict) 40.0 else 6.0
 
@@ -26,11 +31,13 @@ class CostModel(
         return when {
             options.tunnels && graph.has(edge, EdgeFlag.TUNNEL) -> Hazard.TUNNEL
             edge in marked -> Hazard.MARKED
+            edge in zoned -> Hazard.TRIGGER
             options.highways && roadClass <= RoadClass.TRUNK -> Hazard.HIGHWAY
             options.mainRoads && roadClass == RoadClass.PRIMARY -> Hazard.MAIN_ROAD
             options.secondaryRoads && roadClass == RoadClass.SECONDARY -> Hazard.SECONDARY_ROAD
             options.bridges && graph.has(edge, EdgeFlag.BRIDGE) -> Hazard.BRIDGE
             options.roundabouts && graph.has(edge, EdgeFlag.ROUNDABOUT) -> Hazard.ROUNDABOUT
+            options.steep && graph.has(edge, EdgeFlag.STEEP) -> Hazard.STEEP
             else -> null
         }
     }
@@ -43,7 +50,8 @@ class CostModel(
         var factor = when (hazard) {
             Hazard.TUNNEL -> 500.0
             Hazard.HIGHWAY -> strong * 1.5
-            Hazard.MAIN_ROAD, Hazard.BRIDGE, Hazard.MARKED -> strong
+            Hazard.MAIN_ROAD, Hazard.BRIDGE, Hazard.MARKED, Hazard.TRIGGER -> strong
+            Hazard.STEEP -> strong / 4 // slopes are everywhere in Amman
             Hazard.ROUNDABOUT -> strong / 5
             Hazard.SECONDARY_ROAD -> strong / 2
             null -> 1.0
@@ -58,10 +66,28 @@ class CostModel(
                 else -> 1.0
             }
         }
+        if (hazard != null && hazard == eased) factor = easedFactor
         if (graph.has(edge, EdgeFlag.UNPAVED)) factor *= 3.0
         if (edge in penalised) factor *= 1.8
         return seconds * factor
     }
 
+    /** The widest road that counts as one to be crossed with care. */
+    val crossingLimit =
+        if (options.secondaryRoads) RoadClass.SECONDARY else RoadClass.PRIMARY
+
+    /** What getting across a main road at [node] adds; lights make it far easier. */
+    fun crossingSeconds(node: Int, arriving: Int, leaving: Int): Double = when {
+        !options.crossings || !(options.mainRoads || options.highways) -> 0.0
+        !graph.crosses(node, arriving, leaving, crossingLimit) -> 0.0
+        graph.isSignalled(node) -> SIGNALLED_CROSSING_SECONDS
+        else -> CROSSING_SECONDS
+    }
+
     fun seconds(edge: Int): Double = graph.length[edge] / (graph.speed[edge].toInt() / 3.6)
+
+    private companion object {
+        const val CROSSING_SECONDS = 45.0
+        const val SIGNALLED_CROSSING_SECONDS = 10.0
+    }
 }

@@ -66,7 +66,7 @@ fun Application.safeRoadModule(graph: Graph, places: PlaceIndex) {
 
         post("/v1/route") {
             val request = call.receive<RouteRequest>()
-            val blocked = request.avoid.blocked
+            val blocked = request.avoid.blocked + request.avoid.zones
             val valid = request.from.isValid() && request.to.isValid() &&
                 blocked.size <= MAX_BLOCKED && blocked.all { it.isValid() }
             if (!valid) return@post badRequest()

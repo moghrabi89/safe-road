@@ -1,5 +1,6 @@
 package jo.saferoad.app
 
+import jo.saferoad.app.platform.PhoneActions
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -61,7 +62,7 @@ class MainActivity : ComponentActivity() {
                     maps, app.offlineMaps::download, app.offlineMaps::cancel, app.offlineMaps::delete,
                 )
                 val downloaded = app.downloadedStyle.takeIf { !online && maps.installed.isNotEmpty() }
-                MainScreen(state, viewModel, offline) {
+                MainScreen(state, viewModel, offline, PhoneActions.of(this)) {
                     MapPane(state, viewModel::onMapLongPress, viewModel::select, downloaded)
                 }
             }

@@ -1,5 +1,6 @@
 package jo.saferoad.app.ui
 
+import jo.saferoad.app.platform.PhoneActions
 import androidx.compose.foundation.background
 import jo.saferoad.app.SavedSlot
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -68,6 +69,7 @@ fun MainScreen(
     state: UiState,
     viewModel: AppViewModel,
     offline: OfflineMapsUi? = null,
+    actions: PhoneActions = PhoneActions.NONE,
     map: @Composable () -> Unit,
 ) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -78,7 +80,14 @@ fun MainScreen(
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
             when (state.screen) {
                 Screen.EXPLORE -> SearchPanel(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.TopCenter))
-                Screen.PREVIEW -> PreviewCard(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.BottomCenter))
+                Screen.PREVIEW -> {
+                    val low = Modifier.align(Alignment.BottomCenter)
+                    when {
+                        state.review != null -> ReviewCard(state, viewModel, low)
+                        state.tour != null -> TourCard(state, viewModel, low)
+                        else -> PreviewCard(state, viewModel, { settingsOpen = true }, low)
+                    }
+                }
                 Screen.NAVIGATING -> NavigationOverlay(state, viewModel) { settingsOpen = true }
             }
             val bottom = Modifier.align(Alignment.BottomCenter)
@@ -96,9 +105,10 @@ fun MainScreen(
     }
 
     if (settingsOpen) {
-        SettingsSheet(state.settings, viewModel::updateSettings) { settingsOpen = false }
+        SettingsSheet(state.settings, viewModel::updateSettings, actions.share) { settingsOpen = false }
     }
     if (mapsOpen && offline != null) OfflineMapsSheet(offline) { mapsOpen = false }
+    if (state.panic) PanicScreen(state, viewModel, actions)
     if (!state.settings.welcomed) {
         WelcomeScreen(state.settings.avoid) {
             viewModel.updateSettings(state.settings.copy(avoid = it, welcomed = true))
@@ -128,6 +138,7 @@ private fun HomeCard(
         ) {
             CHOICES.filter { it.selected(state.settings.avoid) }.forEach { Chip("بلا ${it.label}", color = it.color) }
         }
+        PanicButton(viewModel, Modifier.align(Alignment.CenterHorizontally))
         if (openMaps != null) {
             TextButton(openMaps, Modifier.align(Alignment.CenterHorizontally)) {
                 Icon(Icons.Rounded.CloudDownload, null, Modifier.size(20.dp))
@@ -180,6 +191,10 @@ private fun PointActions(viewModel: AppViewModel, state: UiState, modifier: Modi
                 Icon(Icons.Rounded.DoNotDisturbOn, null, Modifier.size(18.dp), tint = Palette.Warning)
                 Text("  تجنّب هذا الشارع", color = Palette.Warning)
             }
+        }
+        TextButton({ state.pressed?.let(viewModel::avoidPlace) }) {
+            Icon(Icons.Rounded.DoNotDisturbOn, null, Modifier.size(18.dp), tint = Palette.Warning)
+            Text("  هنا وقع الحادث: ابتعد عن المكان", color = Palette.Warning)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             SavedSlot.entries.forEach { slot ->

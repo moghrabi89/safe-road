@@ -15,10 +15,15 @@ data class AvoidOptions(
     val roundabouts: Boolean = false,
     /** Places whose street the driver marked as distressing. */
     val blocked: List<LatLng> = emptyList(),
+    /** Where the accident happened, and other places to keep well away from. */
+    val zones: List<LatLng> = emptyList(),
+    val steep: Boolean = false,
+    /** Prefer to cross main roads at traffic lights, and as rarely as possible. */
+    val crossings: Boolean = true,
 )
 
 @Serializable
-enum class Hazard { HIGHWAY, MAIN_ROAD, SECONDARY_ROAD, TUNNEL, BRIDGE, MARKED, ROUNDABOUT }
+enum class Hazard { HIGHWAY, MAIN_ROAD, SECONDARY_ROAD, TUNNEL, BRIDGE, MARKED, ROUNDABOUT, TRIGGER, STEEP }
 
 /** A stretch of the route that the driver asked to avoid but could not be. */
 @Serializable
@@ -41,6 +46,30 @@ data class Step(
     val exit: Int = 0,
 )
 
+/** Something on the way that a driver may want to be ready for. */
+@Serializable
+enum class SpotKind { ROUNDABOUT, CROSSING, SIGNAL_CROSSING, BRIDGE, STEEP }
+
+/** [point] indexes [Route.points]; [meters] is how far from the start it is. */
+@Serializable
+data class Spot(val kind: SpotKind, val point: Int, val meters: Double)
+
+/**
+ * A step a driver takes on purpose with their therapist: one kind of road they usually
+ * avoid, for no longer than [maxMeters]. Never chosen by the app.
+ */
+@Serializable
+data class Practice(val hazard: Hazard, val maxMeters: Int) {
+    companion object {
+        /** Tunnels, highways and the driver's own places are never offered for practice. */
+        val ALLOWED = listOf(Hazard.ROUNDABOUT, Hazard.BRIDGE, Hazard.SECONDARY_ROAD, Hazard.MAIN_ROAD)
+    }
+}
+
+/** Who is using the app on this trip. */
+@Serializable
+enum class TripRole { DRIVER, PASSENGER, COMPANION }
+
 @Serializable
 data class Route(
     val points: List<LatLng>,
@@ -48,6 +77,7 @@ data class Route(
     val seconds: Double,
     val exposures: List<Exposure>,
     val steps: List<Step>,
+    val spots: List<Spot> = emptyList(),
 ) {
     val exposedMeters: Double get() = exposures.sumOf { it.meters }
 }
@@ -59,6 +89,7 @@ data class RouteRequest(
     val avoid: AvoidOptions = AvoidOptions(),
     /** Compass direction the car is moving in, so that a new route does not start backwards. */
     val heading: Double? = null,
+    val practice: Practice? = null,
 )
 
 /** The kinds of way offered to a destination, calmest first. */
@@ -74,6 +105,9 @@ enum class RouteKind {
 
     /** The quick way. Tunnels and marked streets are still avoided. */
     DIRECT,
+
+    /** Contains a short, chosen stretch of one unwanted road. */
+    PRACTICE,
 }
 
 data class RouteOption(val kind: RouteKind, val route: Route)

@@ -3,6 +3,8 @@ package jo.saferoad.app
 import jo.saferoad.core.AvoidOptions
 import jo.saferoad.core.LatLng
 import jo.saferoad.core.Place
+import jo.saferoad.core.TripRole
+import jo.saferoad.core.Practice
 import jo.saferoad.core.Progress
 import jo.saferoad.core.Route
 import jo.saferoad.core.RouteKind
@@ -23,6 +25,16 @@ data class Settings(
     val work: Place? = null,
     /** Latest destinations first. */
     val recents: List<Place> = emptyList(),
+    val role: TripRole = TripRole.DRIVER,
+    /** Someone to call or message from the calm screen. */
+    val contactName: String = "",
+    val contactPhone: String = "",
+    /** Whether the driver is asked how they feel before and after a trip. */
+    val tracking: Boolean = true,
+    /** Past trips, latest first. */
+    val journal: List<TripRecord> = emptyList(),
+    /** Null unless the driver switched practice on, having agreed it needs a therapist. */
+    val practice: Practice? = null,
 ) {
     fun saved(slot: SavedSlot) = if (slot == SavedSlot.HOME) home else work
 
@@ -56,4 +68,14 @@ data class UiState(
     val resting: Boolean = false,
     val restStops: List<Place> = emptyList(),
     val message: String? = null,
+    /** The calm screen is open. */
+    val panic: Boolean = false,
+    /** How tense the driver said they are before setting off, 1 to 10. */
+    val before: Int? = null,
+    /** A finished trip waiting to be rated. */
+    val review: TripRecord? = null,
+    /** Which point of "what is ahead" is being shown on the map; null when not touring. */
+    val tour: Int? = null,
+    /** The destination is expected to be reached after nightfall. */
+    val dark: Boolean = false,
 )

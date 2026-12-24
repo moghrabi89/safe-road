@@ -94,6 +94,19 @@ class BuildDataTest(unittest.TestCase):
         kinds = [(p["names"]["ar"] or p["names"]["primary"], bd.REST_CATEGORIES[p["category"]]) for p in places]
         self.assertEqual([("مسجد", "mosque"), ("الشفاء", "pharmacy")], kinds)
 
+    def test_steep_streets_are_found_and_noise_is_ignored(self):
+        street = [(35.90, 31.90), (35.903, 31.90)]  # about 280 m, west to east
+        slope = lambda lat, lon: (lon - 35.90) * 94400 * 0.15  # climbs 15 m every 100 m
+        self.assertTrue(bd.is_steep(street, slope))
+        self.assertFalse(bd.is_steep(street, lambda lat, lon: (lon - 35.90) * 94400 * 0.04))
+        self.assertFalse(bd.is_steep([(35.90, 31.90), (35.9002, 31.90)], slope))  # too short to judge
+        self.assertFalse(bd.is_steep(street, lambda lat, lon: None))
+
+    def test_traffic_lights_mark_the_junctions_beside_them(self):
+        nodes = [(35.90, 31.90), (35.91, 31.90)]
+        self.assertEqual([0], bd.signalled_nodes(nodes, [{"lat": 31.9001, "lon": 35.90}]))
+        self.assertEqual([], bd.signalled_nodes(nodes, []))
+
     def test_written_header_matches_content(self):
         nodes, edges, names, bans = bd.build_graph(rows((10, [1, 2], {})))
         with tempfile.TemporaryDirectory() as folder:

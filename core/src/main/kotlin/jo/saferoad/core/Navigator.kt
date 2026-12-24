@@ -10,6 +10,8 @@ data class Progress(
     val arrived: Boolean,
     /** The nearest unavoidable stretch ahead, with the distance to it (0 when inside). */
     val hazardAhead: Pair<Exposure, Double>?,
+    /** The next roundabout, crossing, bridge or slope, with the distance to it. */
+    val spotAhead: Pair<Spot, Double>? = null,
 )
 
 /** Follows GPS fixes along a route. Not thread safe. */
@@ -41,6 +43,7 @@ class Navigator(val route: Route) {
         val next = route.steps.firstOrNull { it.maneuver != Maneuver.DEPART && along[it.point] > travelled + 5 }
             ?: route.steps.last()
         val hazard = route.exposures.firstOrNull { along[it.endPoint] > travelled }
+        val spot = route.spots.firstOrNull { along[it.point] > travelled + 5 }
         return Progress(
             next = next,
             metersToNext = maxOf(0.0, along[next.point] - travelled),
@@ -48,6 +51,7 @@ class Navigator(val route: Route) {
             offRoute = offRoute,
             arrived = !offRoute && total - travelled < ARRIVAL,
             hazardAhead = hazard?.let { it to maxOf(0.0, along[it.startPoint] - travelled) },
+            spotAhead = spot?.let { it to along[it.point] - travelled },
         )
     }
 

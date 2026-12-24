@@ -20,6 +20,8 @@ import jo.saferoad.app.ui.SafeRoadTheme
 import jo.saferoad.app.ui.SettingsContent
 import jo.saferoad.core.LatLng
 import jo.saferoad.core.RouteResult
+import jo.saferoad.core.Spot
+import jo.saferoad.core.SpotKind
 import jo.saferoad.core.RouteOption
 import jo.saferoad.core.RouteKind
 import jo.saferoad.core.Hazard
@@ -58,7 +60,11 @@ class ScreenshotTest {
                 exposures = if (exposed == 0) emptyList() else listOf(Exposure(Hazard.MAIN_ROAD, 1, 2, exposed.toDouble())),
             ),
         )
-        result = RouteResult.Success(way(RouteKind.CALM, 20, 12200, 0).route)
+        result = RouteResult.Success(
+            way(RouteKind.CALM, 20, 12200, 0).route.copy(
+                spots = listOf(Spot(SpotKind.ROUNDABOUT, 1, 556.0), Spot(SpotKind.SIGNAL_CROSSING, 2, 1100.0)),
+            ),
+        )
         extra = listOf(
             way(RouteKind.ALTERNATIVE, 22, 14400, 0),
             way(RouteKind.BALANCED, 18, 12000, 31),
@@ -132,12 +138,44 @@ class ScreenshotTest {
     }
 
     @Test
-    fun rest() = capture("rest", "map_nav") {
+    fun panic() = capture("panic", "map_nav") {
+        it.updateSettings(places.copy(contactName = "أحمد", contactPhone = "0790000000"))
         it.onPosition(LatLng(31.95, 35.91))
         it.choose(cafe)
         it.startNavigation()
         it.onPosition(LatLng(31.953, 35.91))
-        it.rest()
+        it.panic()
+    }
+
+    @Test
+    fun review() = capture("review", "map_nav") {
+        it.onPosition(LatLng(31.95, 35.91))
+        it.choose(cafe)
+        it.rateBefore(7)
+        it.startNavigation()
+        it.endTrip()
+    }
+
+    @Test
+    fun tour() = capture("tour", "map_nav") {
+        it.onPosition(LatLng(31.95, 35.91))
+        it.choose(cafe)
+        it.tour(0)
+    }
+
+    @Test
+    fun support() {
+        val settings = Settings(
+            welcomed = true, contactName = "أحمد", contactPhone = "0790000000",
+            practice = jo.saferoad.core.Practice(Hazard.ROUNDABOUT, 100),
+            journal = listOf(TripRecord(0, 4200, before = 7, after = 4)),
+        )
+        compose.setContent {
+            SafeRoadTheme {
+                androidx.compose.material3.Surface { jo.saferoad.app.ui.SupportSettings(settings, {}, {}) }
+            }
+        }
+        compose.onRoot().captureRoboImage("../docs/screenshots/support.png")
     }
 
     @Test
@@ -148,7 +186,7 @@ class ScreenshotTest {
 
     @Test
     fun settings() {
-        compose.setContent { SafeRoadTheme { androidx.compose.material3.Surface { SettingsContent(Settings()) {} } } }
+        compose.setContent { SafeRoadTheme { androidx.compose.material3.Surface { SettingsContent(Settings(), {}) } } }
         compose.onRoot().captureRoboImage("../docs/screenshots/settings.png")
     }
 }

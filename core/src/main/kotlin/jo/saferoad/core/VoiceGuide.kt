@@ -1,7 +1,7 @@
 package jo.saferoad.core
 
 /** Decides what to say during navigation so that every warning is spoken once. */
-class VoiceGuide {
+class VoiceGuide(private val role: TripRole = TripRole.DRIVER) {
     private val spoken = HashSet<String>()
 
     /** Returns the sentence to speak for this GPS fix, or null to stay quiet. */
@@ -19,12 +19,22 @@ class VoiceGuide {
                 } else {
                     "أنت الآن على $what لمسافة ${ArabicText.distance(exposure.meters)}. خذ نفساً بهدوء."
                 }
-                once("hazard-${exposure.startPoint}", text)?.let { return it }
+                once("hazard-${exposure.startPoint}", forRole(text))?.let { return it }
             }
         }
 
         // While the driver is stopping, turn instructions wait; they are not used up.
         if (hazardsOnly) return null
+        // Those riding along want to be ready for what is coming, not to steer.
+        if (role != TripRole.DRIVER) {
+            progress.spotAhead?.let { (spot, distance) ->
+                if (distance <= SPOT_WARNING && spot.kind != SpotKind.SIGNAL_CROSSING) {
+                    val text = "بعد ${ArabicText.distance(distance)} ${ArabicText.spot(spot.kind)}"
+                    once("spot-${spot.point}-${spot.kind}", forRole(text))?.let { return it }
+                }
+            }
+        }
+        if (role == TripRole.PASSENGER) return null
         val step = progress.next
         if (step.maneuver == Maneuver.ARRIVE) return null
         val instruction = ArabicText.instruction(step)
@@ -42,11 +52,18 @@ class VoiceGuide {
         spoken.removeAll { it.startsWith("hazard-") }
     }
 
+    private fun forRole(text: String) = when (role) {
+        TripRole.DRIVER -> text
+        TripRole.PASSENGER -> "$text. أنت بأمان، تنفّس بهدوء."
+        TripRole.COMPANION -> "للمرافق: $text. طمئن من معك."
+    }
+
     private fun once(key: String, text: String) = if (spoken.add(key)) text else null
 
     private companion object {
         const val NOW = 45.0
         const val SOON = 250.0
         const val HAZARD_WARNING = 400.0
+        const val SPOT_WARNING = 200.0
     }
 }

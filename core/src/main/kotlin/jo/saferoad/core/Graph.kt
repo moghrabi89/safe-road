@@ -29,6 +29,7 @@ object EdgeFlag {
     const val LINK = 16
     const val UNPAVED = 32
     const val ROUNDABOUT = 64
+    const val STEEP = 128
 }
 
 /** The point of the road network closest to a requested position. */
@@ -54,6 +55,8 @@ class Graph(
     private val names: Array<String>,
     /** Keyed by the forbidden departure; each value is the path that must precede it. */
     private val bannedTurns: Map<Int, List<IntArray>>,
+    /** Nodes where a traffic light controls the junction. */
+    private val signals: IntArray = IntArray(0),
 ) {
     val nodeCount get() = nodeLat.size
     val edgeCount get() = from.size
@@ -61,6 +64,9 @@ class Graph(
     private val outStart = IntArray(nodeCount + 1)
     private val outEdges: IntArray
     private val grid = HashMap<Long, IntList>()
+    private val signalled = BooleanArray(nodeCount).also { for (n in signals) it[n] = true }
+    /** The widest road class meeting at each node, slip roads aside (lower is wider). */
+    private val widest = ByteArray(nodeCount) { Byte.MAX_VALUE }
 
     init {
         for (e in 0 until edgeCount) {
@@ -74,7 +80,27 @@ class Graph(
             if (allows(e * 2)) outEdges[next[from[e]]++] = e * 2
             if (allows(e * 2 + 1)) outEdges[next[to[e]]++] = e * 2 + 1
         }
+        for (e in 0 until edgeCount) {
+            if (has(e, EdgeFlag.LINK)) continue
+            for (n in intArrayOf(from[e], to[e])) if (roadClass[e] < widest[n]) widest[n] = roadClass[e]
+        }
         indexEdges()
+    }
+
+    fun isSignalled(node: Int) = signalled[node]
+
+    /**
+     * True when going from edge [arriving] to edge [leaving] through [node] means getting
+     * across a road of class [limit] or wider that neither of them is.
+     */
+    fun crosses(node: Int, arriving: Int, leaving: Int, limit: Int) =
+        widest[node] <= limit && roadClass[arriving] > limit && roadClass[leaving] > limit
+
+    /** Every edge that comes within [radius] metres of [center]. */
+    fun edgesWithin(center: LatLng, radius: Double): Set<Int> {
+        val found = HashSet<Int>()
+        visitNear(center, radius) { if (project(center, it).distance <= radius) found.add(it) }
+        return found
     }
 
     fun name(edge: Int): String = names[nameIndex[edge]]
@@ -184,6 +210,18 @@ class Graph(
      */
     fun snap(position: LatLng, radius: Double = 600.0, accept: (Int) -> Boolean = { true }): Snap? {
         var best: Snap? = null
+        visitNear(position, radius) { edge ->
+            if (!accept(edge)) return@visitNear
+            val candidate = project(position, edge)
+            if (candidate.distance <= radius && candidate.distance < (best?.distance ?: Double.MAX_VALUE)) {
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    /** Calls [action] once for every edge in the grid cells around [position]. */
+    private fun visitNear(position: LatLng, radius: Double, action: (Int) -> Unit) {
         val latSteps = (radius / Geo.METERS_PER_DEGREE / CELL).toInt() + 1
         val lonSteps = (radius / (Geo.METERS_PER_DEGREE * cos(Math.toRadians(position.lat))) / CELL).toInt() + 1
         val row = floor(position.lat / CELL).toInt()
@@ -192,17 +230,9 @@ class Graph(
         for (r in row - latSteps..row + latSteps) {
             for (c in column - lonSteps..column + lonSteps) {
                 val cell = grid[key(r, c)] ?: continue
-                for (i in 0 until cell.size) {
-                    val edge = cell[i]
-                    if (!seen.add(edge) || !accept(edge)) continue
-                    val candidate = project(position, edge)
-                    if (candidate.distance <= radius && candidate.distance < (best?.distance ?: Double.MAX_VALUE)) {
-                        best = candidate
-                    }
-                }
+                for (i in 0 until cell.size) if (seen.add(cell[i])) action(cell[i])
             }
         }
-        return best
     }
 
     private fun project(position: LatLng, edge: Int): Snap {
@@ -255,7 +285,7 @@ class Graph(
 
     companion object {
         private const val CELL = 0.004
-        private const val MAGIC = 0x53524732 // "SRG2"
+        private const val MAGIC = 0x53524733 // "SRG3"
 
         fun key(high: Int, low: Int): Long = (high.toLong() shl 32) or (low.toLong() and 0xffffffffL)
 
@@ -307,9 +337,10 @@ class Graph(
                     val sequence = IntArray(input.readUnsignedByte()) { input.readInt() }
                     bans.getOrPut(sequence.last()) { ArrayList(1) }.add(sequence.copyOf(sequence.size - 1))
                 }
+                val signals = IntArray(input.readInt()) { input.readInt() }
                 return Graph(
                     nodeLat, nodeLon, from, to, length, roadClass, flags, speed, nameIndex,
-                    geomStart, geomLat.toArray(), geomLon.toArray(), names, bans,
+                    geomStart, geomLat.toArray(), geomLon.toArray(), names, bans, signals,
                 )
             }
         }

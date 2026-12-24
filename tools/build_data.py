@@ -17,8 +17,9 @@ from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 import osm
+from elevation import Elevation
 
-MAGIC = b"SRG2"
+MAGIC = b"SRG3"
 
 CLASSES = {
     "motorway": 0, "trunk": 1, "primary": 2, "secondary": 3, "tertiary": 4,
@@ -27,7 +28,13 @@ CLASSES = {
 }
 DEFAULT_SPEED = {0: 100, 1: 80, 2: 60, 3: 50, 4: 40, 5: 35, 6: 30, 7: 15, 8: 15, 9: 15, 10: 20}
 
-FORWARD, BACKWARD, TUNNEL, BRIDGE, LINK, UNPAVED, ROUNDABOUT = 1, 2, 4, 8, 16, 32, 64
+FORWARD, BACKWARD, TUNNEL, BRIDGE, LINK, UNPAVED, ROUNDABOUT, STEEP = 1, 2, 4, 8, 16, 32, 64, 128
+
+# A stretch counts as steep from this grade, measured over at least SPAN metres so that the
+# noise of the elevation survey does not invent slopes.
+STEEP_GRADE, SPAN, SHORTEST, LEAST_DROP = 0.10, 90.0, 50.0, 6.0
+# A traffic light mapped this close to a junction controls it.
+SIGNAL_REACH = 35.0
 
 ARABIC = re.compile(r"[\u0600-\u06FF]")
 
@@ -200,6 +207,64 @@ def resolve_restrictions(edges, pieces, restrictions):
     return sorted(banned)
 
 
+def sample(points, step):
+    """Points every step metres along a polyline, both ends included, with their distances."""
+    lengths = [0.0]
+    for p, q in zip(points, points[1:]):
+        lengths.append(lengths[-1] + haversine(*p, *q))
+    total = lengths[-1]
+    count = max(1, round(total / step))
+    out, i = [], 1
+    for k in range(count + 1):
+        at = total * k / count
+        while i < len(points) - 1 and lengths[i] < at:
+            i += 1
+        span = lengths[i] - lengths[i - 1]
+        t = 0 if span == 0 else (at - lengths[i - 1]) / span
+        (x1, y1), (x2, y2) = points[i - 1], points[i]
+        out.append((at, x1 + (x2 - x1) * t, y1 + (y2 - y1) * t))
+    return out, total
+
+
+def is_steep(points, height):
+    """Does any stretch of the polyline climb or drop sharply? height(lat, lon) may return None."""
+    marks, total = sample(points, 30.0)
+    if total < SHORTEST:
+        return False
+    heights = [(at, height(lat, lon)) for at, lon, lat in marks]
+    heights = [(at, h) for at, h in heights if h is not None]
+    for i, (start, low) in enumerate(heights):
+        # The first mark a full span further on, or the far end of a short road.
+        later = next(((at, h) for at, h in heights[i + 1:] if at - start >= min(SPAN, total) - 1), None)
+        if later and abs(later[1] - low) >= max(LEAST_DROP, STEEP_GRADE * (later[0] - start)):
+            return True
+    return False
+
+
+def mark_steep(nodes, edges, height):
+    """Adds STEEP to the edges that climb or drop sharply. Tunnels and bridges leave the ground."""
+    marked = []
+    for u, v, length, road_class, bits, speed, name, inner in edges:
+        if not bits & (TUNNEL | BRIDGE) and length >= SHORTEST:
+            if is_steep([nodes[u], *inner, nodes[v]], height):
+                bits |= STEEP
+        marked.append((u, v, length, road_class, bits, speed, name, inner))
+    return marked
+
+
+def signalled_nodes(nodes, signals):
+    """Indices of the nodes that a traffic light controls."""
+    if not signals:
+        return []
+    scale = math.cos(math.radians(31.5))
+    tree = cKDTree([(lat * 111195, lon * scale * 111195) for lon, lat in nodes])
+    found = set()
+    for element in signals:
+        near = (element["lat"] * 111195, element["lon"] * scale * 111195)
+        found.update(tree.query_ball_point(near, SIGNAL_REACH))
+    return sorted(int(i) for i in found)
+
+
 def largest_component(nodes, edges, restrictions):
     """Drop islands and one-way traps so every snapped point can reach every other."""
     source, target = [], []
@@ -233,7 +298,7 @@ def micro(value):
     return int(round(value * 1_000_000))
 
 
-def write_graph(path, nodes, edges, names, restrictions):
+def write_graph(path, nodes, edges, names, restrictions, signals=()):
     out = bytearray(MAGIC)
     out += struct.pack(">iiii", len(nodes), len(edges), len(names), len(restrictions))
     for name in names:
@@ -247,6 +312,7 @@ def write_graph(path, nodes, edges, names, restrictions):
             out += struct.pack(">ii", micro(lat), micro(lon))
     for ban in restrictions:
         out += struct.pack(f">B{len(ban)}i", len(ban), *ban)
+    out += struct.pack(f">i{len(signals)}i", len(signals), *signals)
     with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as stream:
         stream.write(out)
 
@@ -297,7 +363,10 @@ def main() -> None:
     bans = osm.turn_restrictions(osm.load(args.raw / "restrictions.json"))
     nodes, edges, names, restrictions = build_graph(rows, bans)
     nodes, edges, restrictions = largest_component(nodes, edges, restrictions)
-    write_graph(args.out / "jordan.srg", nodes, edges, names, restrictions)
+    edges = mark_steep(nodes, edges, Elevation(args.raw / "dem").height)
+    signals = signalled_nodes(nodes, osm.load(args.raw / "signals.json"))
+    write_graph(args.out / "jordan.srg", nodes, edges, names, restrictions, signals)
+    print(f"steep edges: {sum(bool(e[4] & STEEP) for e in edges)}, signalled nodes: {len(signals)}")
     print(f"graph: {len(nodes)} nodes, {len(edges)} edges, {len(restrictions)} turn bans, "
           f"{sum(bool(e[4] & TUNNEL) for e in edges)} tunnel or covered edges, "
           f"{sum(bool(e[4] & ROUNDABOUT) for e in edges)} roundabout edges, {sum(len(b) > 2 for b in restrictions)} multi step bans")

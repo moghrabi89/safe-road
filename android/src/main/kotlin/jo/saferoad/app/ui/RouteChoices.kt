@@ -42,6 +42,7 @@ val RouteKind.look: RouteLook
         RouteKind.ALTERNATIVE -> RouteLook("هادئ بديل", Color(0xFF5BC8FF), Color(0xFF1666C5))
         RouteKind.BALANCED -> RouteLook("متوازن", Color(0xFFFFCF4D), Color(0xFFD9770A))
         RouteKind.DIRECT -> RouteLook("الأسرع", Color(0xFFFF8A7A), Color(0xFFC92A3B))
+        RouteKind.PRACTICE -> RouteLook("خطوة تدريب", Color(0xFFC4A7FF), Color(0xFF6D3FD1))
     }
 
 fun exposure(option: RouteOption): String =

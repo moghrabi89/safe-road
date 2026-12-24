@@ -7,20 +7,26 @@ class Router(private val graph: Graph) {
 
     /** One way of the given [kind]. Warnings always follow what the driver asked to avoid. */
     fun route(request: RouteRequest, kind: RouteKind = RouteKind.CALM): RouteResult {
-        val marked = markedEdges(request.avoid)
-        return if (kind == RouteKind.ALTERNATIVE) {
-            val calm = find(request, request.avoid, marked)
-            val used = calm.path?.map { it shr 1 }?.toHashSet() ?: return calm.result
-            find(request, request.avoid, marked, used).result
-        } else {
-            find(request, choices(request.avoid, kind), marked).result
+        val kept = keptAway(request.avoid)
+        return when (kind) {
+            RouteKind.ALTERNATIVE -> {
+                val calm = find(request, request.avoid, kept)
+                val used = calm.path?.map { it shr 1 }?.toHashSet() ?: return calm.result
+                find(request, request.avoid, kept, used).result
+            }
+            RouteKind.PRACTICE -> {
+                val calm = find(request, request.avoid, kept).result
+                val route = (calm as? RouteResult.Success)?.route ?: return calm
+                practise(request, kept, route)?.result ?: RouteResult.NoRoute
+            }
+            else -> find(request, choices(request.avoid, kind), kept).result
         }
     }
 
     /** Every way worth offering: the calm one first, then those that really differ from it. */
     fun options(request: RouteRequest): RouteOptions {
-        val marked = markedEdges(request.avoid)
-        val calm = find(request, request.avoid, marked)
+        val away = keptAway(request.avoid)
+        val calm = find(request, request.avoid, away)
         val calmRoute = (calm.result as? RouteResult.Success)?.route ?: return RouteOptions(emptyList(), calm.result)
         val calmEdges = calm.path!!.map { it shr 1 }.toHashSet()
         val options = arrayListOf(RouteOption(RouteKind.CALM, calmRoute))
@@ -38,20 +44,43 @@ class Router(private val graph: Graph) {
                 kept.add(edges)
             }
         }
-        offer(RouteKind.ALTERNATIVE, find(request, request.avoid, marked, calmEdges), 0.75) {
+        offer(RouteKind.ALTERNATIVE, find(request, request.avoid, away, calmEdges), 0.75) {
             it.seconds <= calmRoute.seconds * 1.4 && it.exposedMeters <= calmRoute.exposedMeters + 300
         }
         // The other two are only worth their unwanted roads if they save real time.
         for (kind in listOf(RouteKind.BALANCED, RouteKind.DIRECT)) {
-            offer(kind, find(request, choices(request.avoid, kind), marked), 0.9) {
+            offer(kind, find(request, choices(request.avoid, kind), away), 0.9) {
                 it.seconds < calmRoute.seconds * 0.92
             }
+        }
+        // Offered last and never chosen for the driver.
+        practise(request, away, calmRoute)?.let { found ->
+            options.add(RouteOption(RouteKind.PRACTICE, (found.result as RouteResult.Success).route))
         }
         return RouteOptions(options)
     }
 
+    /**
+     * A way with a little of the road being practised: more than none, no more than asked,
+     * and nothing else unwanted that the calm way does not already have.
+     */
+    private fun practise(request: RouteRequest, away: KeptAway, calm: Route): Found? {
+        val practice = request.practice?.takeIf { it.hazard in Practice.ALLOWED } ?: return null
+        fun others(route: Route) = route.exposures.filter { it.hazard != practice.hazard }.sumOf { it.meters }
+        fun practised(route: Route) = route.exposures.filter { it.hazard == practice.hazard }.sumOf { it.meters }
+        for (factor in PRACTICE_FACTORS) {
+            val found = find(request, request.avoid, away, eased = practice.hazard, easedFactor = factor)
+            val route = (found.result as? RouteResult.Success)?.route ?: return null
+            val amount = practised(route)
+            if (amount > practised(calm) && amount <= practice.maxMeters && others(route) <= others(calm) + 1) {
+                return found
+            }
+        }
+        return null
+    }
+
     private fun choices(avoid: AvoidOptions, kind: RouteKind) = when (kind) {
-        RouteKind.CALM, RouteKind.ALTERNATIVE -> avoid
+        RouteKind.CALM, RouteKind.ALTERNATIVE, RouteKind.PRACTICE -> avoid
         RouteKind.BALANCED -> avoid.copy(strict = false)
         RouteKind.DIRECT -> avoid.copy(
             highways = false, mainRoads = false, secondaryRoads = false,
@@ -64,22 +93,26 @@ class Router(private val graph: Graph) {
     private fun find(
         request: RouteRequest,
         choices: AvoidOptions,
-        marked: Set<Int>,
+        away: KeptAway,
         penalised: Set<Int> = emptySet(),
+        eased: Hazard? = null,
+        easedFactor: Double = 1.0,
     ): Found {
-        val strict = CostModel(graph, choices, banTunnels = choices.tunnels, marked, penalised)
+        fun model(options: AvoidOptions, banTunnels: Boolean) =
+            CostModel(graph, options, banTunnels, away.marked, penalised, away.zoned, eased, easedFactor)
+        val strict = model(choices, choices.tunnels)
         val start = snap(request.from, strict) ?: return Found(RouteResult.OffNetwork(isOrigin = true))
         val end = snap(request.to, strict) ?: return Found(RouteResult.OffNetwork(isOrigin = false))
 
         var path = search(start, end, strict, request.heading)
         if (path == null && choices.tunnels) {
             // Only reachable through a tunnel: route anyway and report it.
-            val relaxed = CostModel(graph, choices, banTunnels = false, marked, penalised)
+            val relaxed = model(choices, banTunnels = false)
             path = search(start, end, relaxed, request.heading)
         }
         if (path == null) return Found(RouteResult.NoRoute)
         // Judged by the driver's own choices, whatever was used to search.
-        val judge = CostModel(graph, request.avoid, banTunnels = false, marked)
+        val judge = model(request.avoid, banTunnels = false)
         return Found(RouteResult.Success(RouteBuilder(graph, judge).build(path, start, end)), path)
     }
 
@@ -88,7 +121,8 @@ class Router(private val graph: Graph) {
      * roads around the place is one the driver avoids.
      */
     fun restStops(places: PlaceIndex, near: LatLng, avoid: AvoidOptions, limit: Int = 3): List<Place> {
-        val model = CostModel(graph, avoid, banTunnels = avoid.tunnels, markedEdges(avoid))
+        val away = keptAway(avoid)
+        val model = CostModel(graph, avoid, banTunnels = avoid.tunnels, away.marked, zoned = away.zoned)
         return places.restStops(near, limit = REST_CANDIDATES).asSequence()
             .filter { graph.snap(it.location, REST_ACCESS) != null }
             .filter { graph.snap(it.location, REST_CLEARANCE) { edge -> model.hazard(edge) != null } == null }
@@ -98,8 +132,12 @@ class Router(private val graph: Graph) {
 
     fun hasStreet(point: LatLng): Boolean = graph.streetAround(point).isNotEmpty()
 
-    private fun markedEdges(avoid: AvoidOptions): Set<Int> =
-        avoid.blocked.flatMapTo(HashSet()) { graph.streetAround(it) }
+    private class KeptAway(val marked: Set<Int>, val zoned: Set<Int>)
+
+    private fun keptAway(avoid: AvoidOptions) = KeptAway(
+        avoid.blocked.flatMapTo(HashSet()) { graph.streetAround(it) },
+        avoid.zones.flatMapTo(HashSet()) { graph.edgesWithin(it, ZONE_RADIUS) },
+    )
 
     /** Prefers a calm road when one is about as close as the absolute nearest road. */
     private fun snap(position: LatLng, model: CostModel): Snap? {
@@ -159,8 +197,11 @@ class Router(private val graph: Graph) {
                 val cost = model.cost(edge)
                 if (!cost.isFinite()) return@forEachOutgoing
                 // Any contact with an unwanted road counts, however short the stretch.
-                val entering = model.hazard(edge) != null && model.hazard(state shr 1) == null
-                val turn = turnSeconds(previous[state], state, next) + if (entering) model.entrySeconds else 0.0
+                val hazard = model.hazard(edge)
+                val entering = hazard != null && hazard != model.eased && model.hazard(state shr 1) == null
+                val turn = turnSeconds(previous[state], state, next) +
+                    model.crossingSeconds(node, state shr 1, edge) +
+                    if (entering) model.entrySeconds else 0.0
                 if (edge == end.edge) {
                     val part = if (next and 1 == 0) end.fraction else 1 - end.fraction
                     val total = best[state] + turn + cost * part
@@ -222,5 +263,7 @@ class Router(private val graph: Graph) {
         const val REST_CLEARANCE = 50.0
         const val TOP_SPEED = 120 / 3.6
         const val CALM_SNAP_SLACK = 35.0
+        const val ZONE_RADIUS = 350.0
+        val PRACTICE_FACTORS = doubleArrayOf(1.0, 2.0, 4.0, 8.0, 16.0)
     }
 }
