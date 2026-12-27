@@ -14,8 +14,19 @@ android {
         applicationId = "jo.saferoad.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.7.0"
+        versionCode = 10
+        versionName = "1.7.1"
+    }
+
+    // A lasting key kept outside the repository; without one the debug key signs the APK.
+    val keystore = providers.environmentVariable("SAFEROAD_KEYSTORE").orNull
+    if (keystore != null) {
+        signingConfigs.create("lasting") {
+            storeFile = file(keystore)
+            storePassword = providers.environmentVariable("SAFEROAD_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("SAFEROAD_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("SAFEROAD_KEY_PASSWORD").get()
+        }
     }
 
     buildTypes {
@@ -23,8 +34,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Sideloading only (not a store release), so the debug key is enough.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (keystore != null) "lasting" else "debug")
         }
     }
 

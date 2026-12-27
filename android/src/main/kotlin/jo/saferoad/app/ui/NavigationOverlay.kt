@@ -1,5 +1,7 @@
 package jo.saferoad.app.ui
 
+import jo.saferoad.core.RouteOption
+import androidx.compose.ui.draw.alpha
 import java.util.Locale
 import java.util.Date
 import java.text.SimpleDateFormat
@@ -110,7 +112,11 @@ fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel, openSett
         if (!state.following) {
             SoftIconButton(Icons.Rounded.MyLocation, "ارجع إلى موقعي", viewModel::recenter)
         }
-        if (state.settings.alternatives && state.options.size > 1) AlternativesBar(state, viewModel::select)
+        if (state.confirm != null) {
+            ConfirmWay(state.confirm, viewModel::dismissConfirm, viewModel::confirmSelect)
+        } else if (state.settings.alternatives && state.options.size > 1) {
+            AlternativesBar(state, viewModel::select)
+        }
         SoftCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -147,21 +153,37 @@ private fun remainingSeconds(state: UiState): Double? {
 private fun clock(secondsFromNow: Double): String =
     SimpleDateFormat("H:mm", Locale.US).format(Date(System.currentTimeMillis() + (secondsFromNow * 1000).toLong()))
 
+/** Asked in place of the bar, with keeping the calm way as the large button. */
+@Composable
+private fun ConfirmWay(option: RouteOption, onKeep: () -> Unit, onTake: () -> Unit) {
+    SoftCard(Modifier.fillMaxWidth()) {
+        Text(
+            "هذا الطريق يمر بـ${ArabicText.distance(option.route.exposedMeters)} مما تتجنبه.",
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(10.dp))
+        RaisedButton("ابقَ على طريقي", onKeep, Modifier.fillMaxWidth())
+        TextButton(onTake, Modifier.align(Alignment.CenterHorizontally)) { Text("خذ هذا الطريق") }
+    }
+}
+
 /** The other ways from here, fastest first, each in its own colour: one touch takes one. */
 @Composable
 private fun AlternativesBar(state: UiState, onSelect: (RouteKind) -> Unit) {
+    // The order is settled when the ways are looked up, so that no button moves by itself.
     val timed = state.options.map { option ->
         val seconds = if (option.kind == state.kind) remainingSeconds(state) else null
         option to (seconds ?: option.route.seconds)
-    }.sortedBy { it.second }
+    }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
         timed.take(4).forEach { (option, seconds) ->
             val look = option.kind.look
             val chosen = option.kind == state.kind
+            val gone = !chosen && option.kind in state.passed
             Column(
-                Modifier.weight(1f).softShadow(18.dp, blur = 10.dp, dy = 4.dp).clip(RoundedCornerShape(18.dp))
+                Modifier.weight(1f).alpha(if (gone) 0.4f else 1f).softShadow(18.dp, blur = 10.dp, dy = 4.dp).clip(RoundedCornerShape(18.dp))
                     .background(if (chosen) look.deep else Color.White)
-                    .selectable(chosen, role = Role.RadioButton) { onSelect(option.kind) }
+                    .selectable(chosen, enabled = !gone, role = Role.RadioButton) { onSelect(option.kind) }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -170,7 +192,7 @@ private fun AlternativesBar(state: UiState, onSelect: (RouteKind) -> Unit) {
                     color = if (chosen) Color.White else look.deep,
                 )
                 Text(
-                    (if (option.route.exposedMeters >= 1) "⚠ " else "") + look.label,
+                    if (gone) "فات مفرقه" else (if (option.route.exposedMeters >= 1) "⚠ " else "") + look.label,
                     style = MaterialTheme.typography.bodySmall, maxLines = 1,
                     color = if (chosen) Color.White else Palette.Muted,
                 )

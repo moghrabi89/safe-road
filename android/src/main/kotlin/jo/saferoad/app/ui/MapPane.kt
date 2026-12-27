@@ -143,14 +143,10 @@ fun MapPane(
             style = loaded
         }
     }
-    LaunchedEffect(style, state.route, state.options, state.screen, state.choosing, state.settings.alternatives) {
-        val others = state.options.filter {
-            it.kind != state.kind && (
-                state.screen == Screen.PREVIEW || state.choosing ||
-                    (state.screen == Screen.NAVIGATING && state.settings.alternatives)
-                )
-        }
-        style?.let { drawRoute(it, state.route, state.kind, others) }
+    LaunchedEffect(
+        style, state.route, state.options, state.passed, state.screen, state.choosing, state.settings.alternatives,
+    ) {
+        style?.let { drawRoute(it, state.route, state.kind, otherWays(state)) }
     }
     // While looking ahead, the camera goes to the point being described.
     val looking = state.tour?.let { index -> state.route?.let { ahead(it).getOrNull(index)?.at } }
@@ -353,6 +349,13 @@ private fun pinImage(density: Float): Bitmap {
 private fun points(point: LatLng?): FeatureCollection = FeatureCollection.fromFeatures(
     listOfNotNull(point?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }),
 )
+
+/** The ways drawn beside the current one: never one whose turning has been driven past. */
+internal fun otherWays(state: UiState): List<RouteOption> {
+    val shown = state.screen == Screen.PREVIEW || state.choosing ||
+        (state.screen == Screen.NAVIGATING && state.settings.alternatives)
+    return if (shown) state.options.filter { it.kind != state.kind && it.kind !in state.passed } else emptyList()
+}
 
 private fun car(point: LatLng?, facing: Double?): FeatureCollection = FeatureCollection.fromFeatures(
     listOfNotNull(

@@ -123,6 +123,15 @@ class ScreenshotTest {
     }
 
     @Test
+    fun confirming() = capture("confirming", "map_nav") {
+        it.onPosition(LatLng(31.95, 35.91))
+        it.choose(cafe)
+        it.startNavigation()
+        it.onPosition(LatLng(31.953, 35.91))
+        it.select(it.state.value.options.first { option -> option.route.exposedMeters > 1000 }.kind)
+    }
+
+    @Test
     fun choosing() = capture("choosing", "map_nav") {
         it.onPosition(LatLng(31.95, 35.91))
         it.choose(cafe)

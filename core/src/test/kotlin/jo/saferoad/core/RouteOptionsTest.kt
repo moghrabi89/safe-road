@@ -37,6 +37,12 @@ class RouteOptionsTest {
     }
 
     @Test
+    fun `stops early when nobody waits for the other ways any more`() {
+        val found = Router(graph).options(RouteRequest(downtown, university)) { false }
+        assertEquals(listOf(RouteKind.CALM), found.options.map { it.kind })
+    }
+
+    @Test
     fun `says why there are no ways`() {
         val found = Router(graph).options(RouteRequest(LatLng(31.0, 38.5), university))
         assertTrue(found.options.isEmpty())

@@ -19,6 +19,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.net.HttpURLConnection
@@ -62,7 +63,7 @@ class OfflineEngine(private val context: Context) : Engine {
         val local = router().await()
         val index = places().await()
         val found = withContext(Dispatchers.Default) {
-            local.options(request).let { all ->
+            local.options(request) { isActive }.let { all ->
                 all.copy(options = all.options.map { it.copy(route = it.route.withLandmarks(index)) })
             }
         }

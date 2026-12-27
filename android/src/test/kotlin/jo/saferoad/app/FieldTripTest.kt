@@ -63,8 +63,10 @@ class FieldTripTest {
         val model = model()
         model.drive()
         repeat(2) { model.onPosition(LatLng(31.97, 35.95)) }
-        assertEquals(listOf(RouteKind.CALM, RouteKind.DIRECT), model.state.value.options.map { it.kind })
+        // Quickest first.
+        assertEquals(listOf(RouteKind.DIRECT, RouteKind.CALM), model.state.value.options.map { it.kind })
         model.select(RouteKind.DIRECT)
+        model.confirmSelect()
         assertEquals(RouteKind.DIRECT, model.state.value.kind)
         model.updateSettings(model.state.value.settings.copy(alternatives = false))
         val asked = engine.requests.size

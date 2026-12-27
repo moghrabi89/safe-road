@@ -40,12 +40,14 @@ class FakeEngine(var result: RouteResult = RouteResult.Success(sampleRoute)) : E
     override suspend fun load() = Unit
     val kinds = mutableListOf<RouteKind>()
     var extra = listOf(RouteOption(RouteKind.DIRECT, fastRoute))
+    var slow = false
     override suspend fun route(request: RouteRequest, kind: RouteKind) =
         result.also { requests.add(request); kinds.add(kind) }
 
     override suspend fun routes(request: RouteRequest): RouteOptions {
         requests.add(request)
         val found = result as? RouteResult.Success ?: return RouteOptions(emptyList(), result)
+        if (slow) kotlinx.coroutines.awaitCancellation()
         return RouteOptions(listOf(RouteOption(RouteKind.CALM, found.route)) + extra)
     }
     var street = true

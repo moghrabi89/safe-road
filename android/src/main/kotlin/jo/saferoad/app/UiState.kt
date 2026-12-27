@@ -61,6 +61,10 @@ data class UiState(
     val heading: Double? = null,
     /** The driver is choosing a place by moving the map under a pin. */
     val picking: Boolean = false,
+    /** A way through what the driver avoids, waiting for a clear yes before it is taken. */
+    val confirm: RouteOption? = null,
+    /** Other ways whose turning the car has already driven past. */
+    val passed: Set<RouteKind> = emptySet(),
     /** Whether the camera follows the car; off after the driver moves the map. */
     val following: Boolean = true,
     /** A start chosen on the map; null means the current position. */

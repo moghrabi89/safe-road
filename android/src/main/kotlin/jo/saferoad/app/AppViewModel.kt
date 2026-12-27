@@ -21,12 +21,29 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** Shown when the car is where no road is known. */
+private const val OFF_STREETS = "أنت خارج الشوارع المعروفة. سأكمل حين تعود إلى الشارع."
+
 /** How many chosen destinations the history keeps. */
 private const val HISTORY = 50
 private const val FAVORITES = 100
 
-/** Other ways are looked up again after driving this far. */
-private const val ALTERNATIVES_EVERY = 300.0
+/** Other ways are looked up again after driving this far, or further on long trips. */
+private const val ALTERNATIVES_EVERY = 150.0
+private const val ALTERNATIVES_SHARE = 0.02
+
+/** A turning this far behind the car can no longer be taken. */
+private const val FORK_SLACK = 25.0
+
+/** A new route is not worked out again until the car has moved on and a moment has passed. */
+private const val REROUTE_MOVED = 60.0
+private const val REROUTE_WAIT = 6_000L
+
+/** The spoken notice of a new route is not repeated within this. */
+private const val REROUTE_SPEAK_EVERY = 30_000L
+
+/** An unanswered question about a distressing way means no. */
+private const val CONFIRM_FOR = 12_000L
 
 /** A fix this rough says nothing about which street the car is on. */
 private const val USELESS_ACCURACY = 80.0
@@ -54,6 +71,12 @@ class AppViewModel(
     private var accuracy: Double? = null
     private var alternativesJob: Job? = null
     private var alternativesAt: LatLng? = null
+    /** For each other way, the length of the current route left at the turning towards it. */
+    private var forks: Map<RouteKind, Double> = emptyMap()
+    private var reroutedFrom: LatLng? = null
+    private var reroutedAt = 0L
+    private var rerouteSaidAt: Long? = null
+    private var confirmJob: Job? = null
     private var arrived = false
     private var heading: Double? = null
     /** The trip being driven, kept for the journal. */
@@ -271,16 +294,86 @@ class AppViewModel(
                 position, destination.location, current.settings.avoid, heading, current.settings.practice,
             )
             val found = guarded { engine.routes(request) } ?: return@launch
-            mutableState.update { latest ->
-                val route = latest.route
-                if (latest.screen != Screen.NAVIGATING || route == null) return@update latest
-                val driven = route.points.toHashSet()
-                val others = found.options.filter { option ->
-                    option.kind != latest.kind &&
-                        option.route.points.count { it in driven } < option.route.points.size * SAME_WAY
-                }
-                latest.copy(options = listOf(RouteOption(latest.kind, route)) + others)
+            val latest = state.value
+            val route = latest.route
+            // Never move the choices under a finger that is about to answer.
+            if (latest.screen != Screen.NAVIGATING || route == null || latest.choosing || latest.confirm != null) {
+                return@launch
             }
+            val driven = route.points.toHashSet()
+            val others = found.options.filter { option ->
+                option.kind != latest.kind &&
+                    option.route.points.count { it in driven } < option.route.points.size * SAME_WAY
+            }
+            arrange(listOf(RouteOption(latest.kind, route)) + others)
+        }
+    }
+
+    /**
+     * Shows [options] quickest first, keeping each in the place it already had when the
+     * same ways are still there, and notes where each leaves the current route.
+     */
+    private fun arrange(options: List<RouteOption>) {
+        val current = state.value
+        val route = current.route ?: return
+        val before = current.options.map { it.kind }
+        val sorted = if (before.toSet() == options.map { it.kind }.toSet()) {
+            options.sortedBy { before.indexOf(it.kind) }
+        } else {
+            options.sortedBy { it.route.seconds }
+        }
+        val points = route.points
+        val remaining = DoubleArray(points.size)
+        for (i in points.size - 2 downTo 0) remaining[i] = remaining[i + 1] + Geo.distance(points[i], points[i + 1])
+        val index = HashMap<LatLng, Int>()
+        points.forEachIndexed { i, point -> index.putIfAbsent(point, i) }
+        val here = current.progress?.remainingMeters ?: remaining[0]
+        forks = sorted.filter { it.kind != current.kind }.associate { option ->
+            val own = option.route.points
+            var i = 1
+            while (i < own.size && own[i] in index) i++
+            val shared = if (i > 1) index[own[i - 1]] else null
+            option.kind to minOf(here, shared?.let { remaining[it] } ?: here)
+        }
+        mutableState.update { it.copy(options = sorted, passed = emptySet()) }
+    }
+
+    /** Marks the ways whose turning is behind the car, and looks for new ones. */
+    private fun followAlternatives(position: LatLng, progress: Progress) {
+        val current = state.value
+        if (current.choosing || current.confirm != null || progress.onRoute == null) return
+        val passed = forks.filterValues { progress.remainingMeters < it - FORK_SLACK }.keys
+        val newly = passed.size > current.passed.size
+        if (newly) mutableState.update { it.copy(passed = passed) }
+        val last = alternativesAt ?: return
+        val every = maxOf(ALTERNATIVES_EVERY, progress.remainingMeters * ALTERNATIVES_SHARE)
+        val moved = Geo.distance(last, position)
+        // One search at a time: a slow one is left to finish.
+        if (alternativesJob?.isActive == true) return
+        if (moved > every || (newly && moved > REROUTE_MOVED)) refreshAlternatives()
+    }
+
+    /**
+     * Works out a new way from where the car is, once: a car park or an unmapped lane,
+     * where no new route can bring the car onto a road, stays quiet.
+     */
+    private fun reroute(position: LatLng) {
+        val last = reroutedFrom
+        if (last != null && (Geo.distance(last, position) < REROUTE_MOVED || now() - reroutedAt < REROUTE_WAIT)) return
+        viewModelScope.launch {
+            if (guarded { engine.hasStreet(position) } == false) {
+                mutableState.update { it.copy(message = OFF_STREETS) }
+                return@launch
+            }
+            offRouteFixes = 0
+            reroutedFrom = position
+            reroutedAt = now()
+            if (rerouteSaidAt.let { it == null || reroutedAt - it >= REROUTE_SPEAK_EVERY }) {
+                rerouteSaidAt = reroutedAt
+                say("لا بأس، أحسب طريقاً من هنا.")
+            }
+            dismissConfirm()
+            plan(keepNavigating = true)
         }
     }
 
@@ -302,16 +395,50 @@ class AppViewModel(
 
     private fun fail(message: String) = mutableState.update { it.copy(busy = false, message = message) }
 
-    /** Takes another of the ways on offer, before or during a trip. */
+    /**
+     * Takes another of the ways on offer, before or during a trip. While driving, one that
+     * passes more of what the driver avoids is only taken after [confirmSelect].
+     */
     fun select(kind: RouteKind) {
         val current = state.value
         val option = current.options.firstOrNull { it.kind == kind } ?: return
+        val driving = current.screen == Screen.NAVIGATING
+        if (driving && kind != current.kind) {
+            if (kind in current.passed) return
+            val harsher = option.route.exposedMeters > (current.route?.exposedMeters ?: 0.0) + 1
+            if (harsher) {
+                // The question is asked on the trip card, so the list of ways gives way to it.
+                mutableState.update { it.copy(confirm = option, choosing = false) }
+                confirmJob?.cancel()
+                confirmJob = viewModelScope.launch {
+                    delay(CONFIRM_FOR)
+                    mutableState.update { it.copy(confirm = null) }
+                }
+                return
+            }
+        }
+        take(option)
+    }
+
+    fun confirmSelect() {
+        val option = state.value.confirm ?: return
+        dismissConfirm()
+        take(option)
+    }
+
+    fun dismissConfirm() {
+        confirmJob?.cancel()
+        mutableState.update { it.copy(confirm = null) }
+    }
+
+    private fun take(option: RouteOption) {
+        val current = state.value
         val driving = current.screen == Screen.NAVIGATING
         if (driving) {
             follow(option.route)
             say("تم تغيير الطريق.")
         }
-        mutableState.update { it.copy(kind = kind, route = option.route, choosing = false) }
+        mutableState.update { it.copy(kind = option.kind, route = option.route, choosing = false, passed = emptySet()) }
         if (driving) {
             current.position?.let(::advance)
             refreshAlternatives()
@@ -338,7 +465,10 @@ class AppViewModel(
         }
     }
 
-    fun closeOptions() = mutableState.update { it.copy(choosing = false) }
+    fun closeOptions() {
+        mutableState.update { it.copy(choosing = false) }
+        refreshAlternatives()
+    }
 
     fun startNavigation() {
         val current = state.value
@@ -359,6 +489,9 @@ class AppViewModel(
                 following = true, picking = false,
             )
         }
+        reroutedFrom = null
+        rerouteSaidAt = null
+        arrange(current.options)
         say("سنسير معاً بهدوء. يمكنك التوقف متى شئت.")
     }
 
@@ -367,6 +500,7 @@ class AppViewModel(
         guide = VoiceGuide(state.value.settings.role)
         offRouteFixes = 0
         arrived = false
+        forks = emptyMap() // they belonged to the route being left
         mutableState.update { it.copy(progress = null) }
     }
 
@@ -389,12 +523,10 @@ class AppViewModel(
         if (state.value.resting || state.value.busy) return
         // Far off is certain sooner than a few metres off.
         if (offRouteFixes >= if (progress.strayed > 60) 2 else 3) {
-            offRouteFixes = 0
-            say("لا بأس، أحسب طريقاً من هنا.")
-            plan(keepNavigating = true)
+            reroute(position)
         } else if (!progress.offRoute) {
-            val last = alternativesAt
-            if (last != null && Geo.distance(last, position) > ALTERNATIVES_EVERY) refreshAlternatives()
+            if (state.value.message == OFF_STREETS) mutableState.update { it.copy(message = null) }
+            followAlternatives(position, progress)
         }
     }
 
@@ -446,6 +578,7 @@ class AppViewModel(
                 }
             }
         }
+        dismissConfirm()
         mutableState.update { it.copy(panic = true, choosing = false, pressed = null) }
     }
 
@@ -481,6 +614,8 @@ class AppViewModel(
         if (state.value.screen != Screen.NAVIGATING) return
         routeJob?.cancel()
         alternativesJob?.cancel()
+        dismissConfirm()
+        forks = emptyMap()
         val finished = trip.takeIf { state.value.settings.tracking }
         trip = null
         mutableState.update {
@@ -495,6 +630,7 @@ class AppViewModel(
     fun back(): Boolean {
         val current = state.value
         when {
+            current.confirm != null -> dismissConfirm()
             current.panic -> closePanic()
             current.review != null -> rateAfter(null)
             current.tour != null -> tour(null)

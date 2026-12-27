@@ -178,6 +178,7 @@ class AppViewModelTest {
         model.showOptions()
         assertTrue(model.state.value.choosing)
         model.select(RouteKind.DIRECT)
+        model.confirmSelect()
         assertFalse(model.state.value.choosing)
         assertEquals(Screen.NAVIGATING, model.state.value.screen)
         repeat(4) { model.onPosition(LatLng(31.97, 35.95)) }

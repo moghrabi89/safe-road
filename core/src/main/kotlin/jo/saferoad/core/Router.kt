@@ -24,7 +24,8 @@ class Router(private val graph: Graph) {
     }
 
     /** Every way worth offering: the calm one first, then those that really differ from it. */
-    fun options(request: RouteRequest): RouteOptions {
+    /** [wanted] is asked between the ways, so that work nobody waits for any more stops early. */
+    fun options(request: RouteRequest, wanted: () -> Boolean = { true }): RouteOptions {
         val away = keptAway(request.avoid)
         val calm = find(request, request.avoid, away)
         val calmRoute = (calm.result as? RouteResult.Success)?.route ?: return RouteOptions(emptyList(), calm.result)
@@ -44,15 +45,18 @@ class Router(private val graph: Graph) {
                 kept.add(edges)
             }
         }
+        if (!wanted()) return RouteOptions(options)
         offer(RouteKind.ALTERNATIVE, find(request, request.avoid, away, calmEdges), 0.75) {
             it.seconds <= calmRoute.seconds * 1.4 && it.exposedMeters <= calmRoute.exposedMeters + 300
         }
         // The other two are only worth their unwanted roads if they save real time.
         for (kind in listOf(RouteKind.BALANCED, RouteKind.DIRECT)) {
+            if (!wanted()) return RouteOptions(options)
             offer(kind, find(request, choices(request.avoid, kind), away), 0.9) {
                 it.seconds < calmRoute.seconds * 0.92
             }
         }
+        if (!wanted()) return RouteOptions(options)
         // Offered last and never chosen for the driver.
         practise(request, away, calmRoute)?.let { found ->
             options.add(RouteOption(RouteKind.PRACTICE, (found.result as RouteResult.Success).route))
