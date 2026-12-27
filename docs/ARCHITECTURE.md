@@ -65,6 +65,12 @@ tools/build_data.py ──► data/jordan.srg + data/places.srp
   المتبقي). ما فيه تعرض أكبر يحتاج تأكيداً (`SafetyTest`).
 - `RerouteQualityTest` يحاكي القيادة على الخريطة الحقيقية ويحرس هذين السلوكين.
 
+## مع التطبيقات الأخرى
+- `FloatingWindow` (صورة داخل صورة) و`ui/FloatingTrip`؛ الخريطة نفسها تنتقل بين الشاشتين (`movableContentOf`).
+- `platform/Incoming` يستقبل `geo:` والنص المشارك، و`core/SharedLocation` يقرأ الموقع منه.
+- `SavedTrip` في التخزين لمتابعة رحلة قُطعت.
+- `tools/build_style.py` يكتب النمطين النهاري والليلي.
+
 ## دعم المتضرر
 - **العبور:** `CostModel.crossingSeconds` يضيف كلفة لقطع طريق رئيسي (أقل عند إشارة).
 - **مثيرات:** `AvoidOptions.zones` (دائرة 350 متراً) و`steep`.

@@ -19,7 +19,7 @@ fun incomingText(intent: Intent?): String? {
 }
 
 /** Hosts a shortened map link may lead to; anything else is not followed. */
-private val MAP_HOSTS = Regex("""^https://([a-z0-9-]+\.)*(google\.[a-z.]+|goo\.gl)/""")
+internal val MAP_HOSTS = Regex("""^https://([a-z0-9-]+\.)*(google\.com|google\.jo|goo\.gl)/""")
 
 /**
  * Asks where a shortened link points, without loading the page it points to. This is the
