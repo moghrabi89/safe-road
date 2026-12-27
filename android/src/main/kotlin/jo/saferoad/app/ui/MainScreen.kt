@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import jo.saferoad.app.AppViewModel
+import jo.saferoad.app.SavedTrip
 import jo.saferoad.app.Screen
 import jo.saferoad.app.UiState
 import jo.saferoad.core.Place
@@ -124,6 +125,7 @@ fun MainScreen(
                 when {
                     state.loading -> Working("أجهّز خريطة الأردن…", bottom)
                     state.busy -> Working("أبحث عن طريق هادئ…", bottom)
+                    state.resumable != null -> ResumeCard(state.resumable, viewModel, bottom)
                     state.saving != null -> PickCard(state.saving, viewModel, bottom)
                     state.results.isEmpty() ->
                         HomeCard(
@@ -146,6 +148,18 @@ fun MainScreen(
         WelcomeScreen(state.settings.avoid) {
             viewModel.updateSettings(state.settings.copy(avoid = it, welcomed = true))
         }
+    }
+}
+
+/** Offers the trip that was cut short; it starts only if the driver says so. */
+@Composable
+private fun ResumeCard(trip: SavedTrip, viewModel: AppViewModel, modifier: Modifier) {
+    SoftCard(modifier.fillMaxWidth()) {
+        Text("كانت لديك رحلة إلى", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+        Text(trip.destination.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        RaisedButton("متابعة الرحلة", viewModel::resumeTrip, Modifier.fillMaxWidth(), Icons.Rounded.Navigation)
+        TextButton(viewModel::dismissResume, Modifier.align(Alignment.CenterHorizontally)) { Text("لا، انتهت") }
     }
 }
 

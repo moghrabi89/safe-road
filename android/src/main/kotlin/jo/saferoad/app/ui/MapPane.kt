@@ -59,6 +59,7 @@ import org.maplibre.android.geometry.LatLng as MapPoint
 
 /** Our own soft 3D style over free vector tiles (tools/build_style.py). */
 private const val STYLE_URL = "asset://soft_style.json"
+private const val NIGHT_STYLE_URL = "asset://soft_style_night.json"
 /** How far from a line a tap still counts, in pixels. */
 private const val TAP = 24f
 /** A jump longer than this is a new fix elsewhere, not movement. */
@@ -74,6 +75,8 @@ fun MapPane(
     onCentre: (LatLng) -> Unit,
     /** The style that reads the downloaded map, when it should be used. */
     offlineStyle: String? = null,
+    /** Drawn in a small window over another app. */
+    floating: Boolean = false,
 ) {
     val context = LocalContext.current
     val longPress by rememberUpdatedState(onLongPress)
@@ -118,11 +121,16 @@ fun MapPane(
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
+            // Paused only once hidden: a paused screen may still be on show as a small window.
             when (event) {
-                Lifecycle.Event.ON_START -> view.onStart()
-                Lifecycle.Event.ON_RESUME -> view.onResume()
-                Lifecycle.Event.ON_PAUSE -> view.onPause()
-                Lifecycle.Event.ON_STOP -> view.onStop()
+                Lifecycle.Event.ON_START -> {
+                    view.onStart()
+                    view.onResume()
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    view.onPause()
+                    view.onStop()
+                }
                 else -> Unit
             }
         }
@@ -134,12 +142,13 @@ fun MapPane(
     }
 
     // Switching between the online and the downloaded map reloads the style.
-    LaunchedEffect(map, offlineStyle) {
+    LaunchedEffect(map, offlineStyle, state.night) {
         val ready = map ?: return@LaunchedEffect
         style = null
-        val builder = offlineStyle?.let { Style.Builder().fromJson(it) } ?: Style.Builder().fromUri(STYLE_URL)
+        val url = if (state.night) NIGHT_STYLE_URL else STYLE_URL
+        val builder = offlineStyle?.let { Style.Builder().fromJson(it) } ?: Style.Builder().fromUri(url)
         ready.setStyle(builder) { loaded ->
-            addOverlayLayers(loaded, context.resources.displayMetrics.density)
+            addOverlayLayers(loaded, context.resources.displayMetrics.density, state.night)
             style = loaded
         }
     }
@@ -200,17 +209,17 @@ fun MapPane(
         ready.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 90, 120, 90, view.height * 3 / 5), 900)
     }
     // Follow the car, facing the way it actually moves, until the driver moves the map.
-    LaunchedEffect(map, state.screen, car, facing, state.following) {
+    LaunchedEffect(map, state.screen, car, facing, state.following, floating) {
         val ready = map ?: return@LaunchedEffect
         if (!driving) {
             ready.moveCamera(CameraUpdateFactory.paddingTo(0.0, 0.0, 0.0, 0.0))
             return@LaunchedEffect
         }
         val position = car ?: return@LaunchedEffect
-        if (!state.following) return@LaunchedEffect
+        if (!state.following && !floating) return@LaunchedEffect
         val camera = CameraPosition.Builder()
             .target(MapPoint(position.lat, position.lon))
-            .zoom(17.0)
+            .zoom(if (floating) 16.0 else 17.0)
             .tilt(55.0)
             // The car sits low on the screen, leaving the road ahead in view.
             .padding(0.0, view.height * 0.3, 0.0, 0.0)
@@ -224,7 +233,9 @@ fun MapPane(
 private fun Style.source(id: String) = getSourceAs<GeoJsonSource>(id)
 
 /** The route is drawn under the buildings so the town keeps its depth; markers stay on top. */
-private fun addOverlayLayers(style: Style, density: Float) {
+private fun addOverlayLayers(style: Style, density: Float, night: Boolean) {
+    // A white rim would glare on the dark map.
+    val rim = if (night) "#0E1621" else "#FFFFFF"
     // Line metrics let the chosen route fade from one shade to another along its length.
     style.addSource(GeoJsonSource("route", GeoJsonOptions().withLineMetrics(true)))
     for (id in listOf("others", "hazards", "focus", "me", "goal")) style.addSource(GeoJsonSource(id))
@@ -240,10 +251,10 @@ private fun addOverlayLayers(style: Style, density: Float) {
         )
     fun color(hex: String) = PropertyFactory.lineColor(Color.parseColor(hex))
     val own = PropertyFactory.lineColor(Expression.toColor(Expression.get("color")))
-    line("others-edge", "others", 10f, color("#FFFFFF"))
+    line("others-edge", "others", 10f, color(rim))
     line("others-line", "others", 6f, own, PropertyFactory.lineOpacity(0.75f))
     line("route-glow", "route", 28f, PropertyFactory.lineBlur(12f), PropertyFactory.lineOpacity(0.45f))
-    line("route-edge", "route", 16f, color("#FFFFFF"))
+    line("route-edge", "route", 16f, color(rim))
     line("route-shade", "route", 12f)
     line("route-line", "route", 8.5f)
     // Dashes, so that an unwanted stretch stands out on a route of any colour.
@@ -255,7 +266,7 @@ private fun addOverlayLayers(style: Style, density: Float) {
             PropertyFactory.circleStrokeColor(Color.parseColor("#109E8C")),
         ),
     )
-    line("hazard-edge", "hazards", 10f, color("#FFFFFF"))
+    line("hazard-edge", "hazards", 10f, color(rim))
     line("hazard-line", "hazards", 7f, color("#7A1F1F"), PropertyFactory.lineDasharray(arrayOf(0.8f, 1.2f)))
 
     style.addImage("puck", puckImage(density))

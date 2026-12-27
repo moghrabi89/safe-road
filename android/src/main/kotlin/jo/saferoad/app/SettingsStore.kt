@@ -12,6 +12,10 @@ import kotlinx.serialization.json.Json
 interface SettingsStore {
     fun load(): Settings
     fun save(settings: Settings)
+
+    fun loadTrip(): SavedTrip?
+
+    fun saveTrip(trip: SavedTrip?)
 }
 
 class PreferencesStore(private val preferences: SharedPreferences) : SettingsStore {
@@ -30,6 +34,7 @@ class PreferencesStore(private val preferences: SharedPreferences) : SettingsSto
             // Carried over from the short list of earlier versions.
             ?: places("recents").map { Visit(it, 0) },
         alternatives = preferences.getBoolean("alternatives", true),
+        nightMap = preferences.getBoolean("nightMap", true),
         role = TripRole.entries.firstOrNull { it.name == preferences.getString("role", null) } ?: TripRole.DRIVER,
         contactName = preferences.getString("contactName", "").orEmpty(),
         contactPhone = preferences.getString("contactPhone", "").orEmpty(),
@@ -51,12 +56,21 @@ class PreferencesStore(private val preferences: SharedPreferences) : SettingsSto
         putString("favorites", Json.encodeToString(ListSerializer(Place.serializer()), settings.favorites))
         putString("history", Json.encodeToString(ListSerializer(Visit.serializer()), settings.history))
         putBoolean("alternatives", settings.alternatives)
+        putBoolean("nightMap", settings.nightMap)
         putString("role", settings.role.name)
         putString("contactName", settings.contactName)
         putString("contactPhone", settings.contactPhone)
         putBoolean("tracking", settings.tracking)
         putString("journal", Json.encodeToString(ListSerializer(TripRecord.serializer()), settings.journal))
         putString("practice", settings.practice?.let { Json.encodeToString(Practice.serializer(), it) })
+        Unit
+    }
+
+    override fun loadTrip(): SavedTrip? = preferences.getString("trip", null)
+        ?.let { runCatching { Json.decodeFromString(SavedTrip.serializer(), it) }.getOrNull() }
+
+    override fun saveTrip(trip: SavedTrip?) = preferences.edit {
+        putString("trip", trip?.let { Json.encodeToString(SavedTrip.serializer(), it) })
         Unit
     }
 

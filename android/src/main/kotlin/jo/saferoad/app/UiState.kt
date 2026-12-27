@@ -17,6 +17,16 @@ enum class Screen { EXPLORE, PREVIEW, NAVIGATING }
 @Serializable
 data class Visit(val place: Place, val at: Long)
 
+/** A trip under way, kept so that it can be taken up again if the app is closed. */
+@Serializable
+data class SavedTrip(
+    val destination: Place,
+    val afterStop: Place? = null,
+    val kind: String,
+    val record: TripRecord,
+    val at: Long,
+)
+
 /** The two places a driver can keep under their own name. */
 enum class SavedSlot(val label: String) { HOME("البيت"), WORK("العمل") }
 
@@ -32,6 +42,8 @@ data class Settings(
     val favorites: List<Place> = emptyList(),
     /** Every destination chosen, latest first. */
     val history: List<Visit> = emptyList(),
+    /** Whether the map turns dark while driving after sunset. */
+    val nightMap: Boolean = true,
     /** Whether other ways are shown on the map while driving. */
     val alternatives: Boolean = true,
     val role: TripRole = TripRole.DRIVER,
@@ -59,6 +71,10 @@ data class UiState(
     val position: LatLng? = null,
     /** Direction of travel, only while the car is clearly moving. */
     val heading: Double? = null,
+    /** The map is drawn for night driving. */
+    val night: Boolean = false,
+    /** An interrupted trip the driver may take up again. */
+    val resumable: SavedTrip? = null,
     /** The driver is choosing a place by moving the map under a pin. */
     val picking: Boolean = false,
     /** A way through what the driver avoids, waiting for a clear yes before it is taken. */

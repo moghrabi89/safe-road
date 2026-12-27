@@ -59,7 +59,7 @@ import jo.saferoad.core.ArabicText
 import jo.saferoad.core.Maneuver
 
 // Left and right are physical directions: these icons must not mirror in the RTL layout.
-private fun icon(maneuver: Maneuver): ImageVector = when (maneuver) {
+internal fun icon(maneuver: Maneuver): ImageVector = when (maneuver) {
     Maneuver.LEFT, Maneuver.SHARP_LEFT -> Icons.Rounded.TurnLeft
     Maneuver.RIGHT, Maneuver.SHARP_RIGHT -> Icons.Rounded.TurnRight
     Maneuver.SLIGHT_LEFT -> Icons.Rounded.TurnSlightLeft

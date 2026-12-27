@@ -1,5 +1,14 @@
 package jo.saferoad.app
 
+import jo.saferoad.app.ui.FloatingTrip
+import jo.saferoad.app.platform.incomingText
+import jo.saferoad.app.platform.FloatingWindow
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.Composable
+import android.content.res.Configuration
+import android.content.Intent
 import jo.saferoad.core.LatLng
 import androidx.compose.runtime.remember
 import jo.saferoad.app.platform.PhoneActions
@@ -24,10 +33,12 @@ import jo.saferoad.app.ui.SafeRoadTheme
 
 class MainActivity : ComponentActivity() {
     private val app get() = application as SafeRoadApplication
+    private var floating by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val viewModel = app.navigation
+        if (savedInstanceState == null) receive(intent)
 
         setContent {
             val state by viewModel.state.collectAsStateWithLifecycle()
@@ -57,23 +68,64 @@ class MainActivity : ComponentActivity() {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
             }
+            val wanted = FloatingWindow.wanted(state)
+            LaunchedEffect(wanted) {
+                FloatingWindow.update(this@MainActivity, wanted)
+                // A trip ended from the notification leaves nothing to show in the small window.
+                if (!wanted && floating && state.screen != Screen.NAVIGATING) moveTaskToBack(false)
+            }
             BackHandler { if (!viewModel.back()) finish() }
 
             SafeRoadTheme {
                 val offline = OfflineMapsUi(
                     maps, app.offlineMaps::download, app.offlineMaps::cancel, app.offlineMaps::delete,
                 )
-                val downloaded = app.downloadedStyle.takeIf { !online && maps.installed.isNotEmpty() }
+                val downloaded = if (!online && maps.installed.isNotEmpty()) {
+                    if (state.night) app.downloadedNightStyle else app.downloadedStyle
+                } else {
+                    null
+                }
                 // Kept outside the state: it changes with every pan of the map.
                 val centre = remember { arrayOfNulls<LatLng>(1) }
-                MainScreen(state, viewModel, offline, PhoneActions.of(this), { centre[0] }) {
+                val map = @Composable {
                     MapPane(
                         state, viewModel::onMapLongPress, viewModel::select, viewModel::mapMovedByHand,
-                        { centre[0] = it }, downloaded,
+                        { centre[0] = it }, downloaded, floating,
                     )
+                }
+                // One map for both, moved rather than rebuilt when the window shrinks.
+                val movable = remember { movableContentOf<@Composable () -> Unit> { it() } }
+                if (floating) {
+                    FloatingTrip(state) { movable(map) }
+                } else {
+                    MainScreen(state, viewModel, offline, PhoneActions.of(this), { centre[0] }) { movable(map) }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receive(intent)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        FloatingWindow.onLeaving(this, FloatingWindow.wanted(app.navigation.state.value))
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        floating = isInPictureInPictureMode
+    }
+
+    private fun receive(intent: Intent?) {
+        if (intent?.action == FloatingWindow.ACTION_PAUSE) {
+            if (app.navigation.state.value.screen == Screen.NAVIGATING) app.navigation.panic()
+            return
+        }
+        incomingText(intent)?.let(app.navigation::openShared)
     }
 
     override fun onStart() {

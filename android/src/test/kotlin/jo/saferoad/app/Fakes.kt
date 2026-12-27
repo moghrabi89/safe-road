@@ -59,6 +59,12 @@ class FakeEngine(var result: RouteResult = RouteResult.Success(sampleRoute)) : E
 }
 
 class MemoryStore(var settings: Settings = Settings(welcomed = true)) : SettingsStore {
+    var trip: SavedTrip? = null
+    override fun loadTrip() = trip
+    override fun saveTrip(trip: SavedTrip?) {
+        this.trip = trip
+    }
+
     override fun load() = settings
     override fun save(settings: Settings) {
         this.settings = settings

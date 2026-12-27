@@ -12,6 +12,7 @@ import jo.saferoad.core.RouteKind
 import jo.saferoad.core.RouteOption
 import jo.saferoad.core.RouteRequest
 import jo.saferoad.core.RouteResult
+import jo.saferoad.core.SharedLocation
 import jo.saferoad.core.VoiceGuide
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -20,6 +21,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** A trip older than this is over, however it ended. */
+private const val RESUME_WITHIN = 6 * 60 * 60 * 1000L
 
 /** Shown when the car is where no road is known. */
 private const val OFF_STREETS = "أنت خارج الشوارع المعروفة. سأكمل حين تعود إلى الشارع."
@@ -59,6 +63,8 @@ class AppViewModel(
     private val store: SettingsStore,
     private val speak: (String) -> Unit,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Follows a shortened map link to the full one; null when it cannot. */
+    private val expand: suspend (String) -> String? = { null },
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(UiState(settings = store.load()))
     val state = mutableState.asStateFlow()
@@ -77,12 +83,22 @@ class AppViewModel(
     private var reroutedAt = 0L
     private var rerouteSaidAt: Long? = null
     private var confirmJob: Job? = null
+    /** The trip being taken up again, until a route for it arrives. */
+    private var resuming: SavedTrip? = null
+    /** A destination is waiting for the first position before a route can be offered. */
+    private var awaitingPosition = false
+    /** A place received during a trip, opened once it is over. */
+    private var received: Place? = null
     private var arrived = false
     private var heading: Double? = null
     /** The trip being driven, kept for the journal. */
     private var trip: TripRecord? = null
 
     init {
+        store.loadTrip()?.let { saved ->
+            if (now() - saved.at < RESUME_WITHIN) mutableState.update { it.copy(resumable = saved) }
+            else store.saveTrip(null)
+        }
         viewModelScope.launch {
             runCatching { engine.load() }
                 .onSuccess { mutableState.update { it.copy(loading = false) } }
@@ -127,6 +143,8 @@ class AppViewModel(
 
     fun choose(place: Place) {
         searchJob?.cancel()
+        resuming = null
+        if (state.value.resumable != null) dismissResume()
         state.value.saving?.let { return save(it, place) }
         val stopping = state.value.resting
         if (!stopping) record(place)
@@ -139,6 +157,65 @@ class AppViewModel(
             )
         }
         plan(keepNavigating = state.value.screen == Screen.NAVIGATING)
+    }
+
+    /**
+     * Opens a place someone sent. It is offered as a destination with its ways, never
+     * driven by itself, and a trip under way is not disturbed.
+     */
+    fun openShared(text: String) {
+        viewModelScope.launch {
+            val found = SharedLocation.parse(text)
+                ?: SharedLocation.shortLink(text)?.let { guarded { expand(it) } }?.let(SharedLocation::parse)
+            if (found == null) {
+                mutableState.update { it.copy(message = "لم أجد موقعاً في هذه الرسالة.") }
+                return@launch
+            }
+            if (!SharedLocation.inJordan(found.point)) {
+                mutableState.update { it.copy(message = "هذا الموقع خارج الأردن.") }
+                return@launch
+            }
+            val name = found.label.ifEmpty {
+                val street = guarded { engine.streetName(found.point) }.orEmpty()
+                if (street.isEmpty()) "موقع مشترك" else "موقع مشترك قرب $street"
+            }
+            val place = Place(name, "point", found.point)
+            if (state.value.screen == Screen.NAVIGATING) {
+                received = place
+                mutableState.update { it.copy(message = "وصلك موقع. سأعرضه بعد انتهاء الرحلة.") }
+            } else {
+                offerReceived(place)
+            }
+        }
+    }
+
+    private fun offerReceived(place: Place) {
+        received = null
+        mutableState.update { it.copy(saving = null, picking = false, customStart = null, review = null) }
+        choose(place)
+        awaitingPosition = state.value.position == null
+    }
+
+    fun resumeTrip() {
+        val saved = state.value.resumable ?: return
+        resuming = saved
+        mutableState.update {
+            it.copy(resumable = null, destination = saved.destination, afterStop = saved.afterStop, customStart = null)
+        }
+        awaitingPosition = state.value.position == null
+        plan()
+    }
+
+    fun dismissResume() {
+        store.saveTrip(null)
+        mutableState.update { it.copy(resumable = null) }
+    }
+
+    private fun keepTrip() {
+        val current = state.value
+        val record = trip ?: return
+        val destination = current.destination ?: return
+        store.saveTrip(SavedTrip(destination, current.afterStop, current.kind.name, record, now()))
     }
 
     /** The next place picked, by search or on the map, becomes [slot] instead of a destination. */
@@ -260,6 +337,12 @@ class AppViewModel(
                 dark = Daylight.isDark(now() + (best.route.seconds * 1000).toLong(), request.to),
             )
         }
+        val saved = resuming ?: return
+        resuming = null
+        RouteKind.entries.firstOrNull { it.name == saved.kind }?.let(::select)
+        startNavigation()
+        trip = saved.record
+        keepTrip()
     }
 
     private suspend fun replace(request: RouteRequest, kind: RouteKind) {
@@ -277,6 +360,7 @@ class AppViewModel(
                 screen = Screen.NAVIGATING,
             )
         }
+        keepTrip()
         state.value.position?.let(::advance)
         refreshAlternatives()
     }
@@ -440,6 +524,7 @@ class AppViewModel(
         }
         mutableState.update { it.copy(kind = option.kind, route = option.route, choosing = false, passed = emptySet()) }
         if (driving) {
+            keepTrip()
             current.position?.let(::advance)
             refreshAlternatives()
         }
@@ -492,6 +577,8 @@ class AppViewModel(
         reroutedFrom = null
         rerouteSaidAt = null
         arrange(current.options)
+        keepTrip()
+        updateNight()
         say("سنسير معاً بهدوء. يمكنك التوقف متى شئت.")
     }
 
@@ -508,14 +595,29 @@ class AppViewModel(
         this.heading = heading
         this.accuracy = accuracy
         mutableState.update { it.copy(position = position, heading = heading) }
+        if (awaitingPosition && state.value.screen == Screen.EXPLORE && state.value.destination != null) {
+            awaitingPosition = false
+            plan()
+        }
         if (state.value.screen != Screen.NAVIGATING) return
+        updateNight()
         advance(position)
+    }
+
+    private fun updateNight() {
+        val current = state.value
+        val position = current.position
+        val night = current.screen == Screen.NAVIGATING && current.settings.nightMap &&
+            position != null && Daylight.isDark(now(), position)
+        if (night != current.night) mutableState.update { it.copy(night = night) }
     }
 
     private fun advance(position: LatLng) {
         val progress: Progress = navigator?.update(position, heading, accuracy) ?: return
         mutableState.update { it.copy(progress = progress) }
         guide.announce(progress, hazardsOnly = state.value.resting)?.let(::say)
+        // Reaching a rest stop is not the end: the journey goes on from there.
+        if (progress.arrived && !arrived && state.value.afterStop == null) store.saveTrip(null)
         arrived = arrived || progress.arrived // leaving the car park afterwards is not a detour
         val trusted = (accuracy ?: 0.0) <= USELESS_ACCURACY
         offRouteFixes = if (progress.offRoute && !arrived && trusted) offRouteFixes + 1 else 0
@@ -604,26 +706,41 @@ class AppViewModel(
         val journal = (listOf(record.copy(after = value)) + settings.journal).take(JOURNAL)
         mutableState.update { it.copy(review = null) }
         updateSettings(settings.copy(journal = journal))
+        received?.let(::offerReceived)
     }
 
     /** Steps through what is ahead on the map; null closes the tour. */
     fun tour(index: Int?) = mutableState.update { it.copy(tour = index) }
 
-    /** Ends guidance, for example from the notification. */
-    fun endTrip() {
+    /**
+     * Ends guidance, for example from the notification. [interrupted] keeps the trip to
+     * be offered again: the app was closed, nobody said the journey was over.
+     */
+    fun endTrip(interrupted: Boolean = false) {
         if (state.value.screen != Screen.NAVIGATING) return
         routeJob?.cancel()
         alternativesJob?.cancel()
         dismissConfirm()
         forks = emptyMap()
-        val finished = trip.takeIf { state.value.settings.tracking }
+        val finished = trip.takeIf { state.value.settings.tracking && !interrupted }
+        val kept = store.loadTrip().takeIf { interrupted }
+        if (!interrupted) store.saveTrip(null)
         trip = null
         mutableState.update {
             it.copy(
                 screen = Screen.PREVIEW, progress = null, busy = false, resting = false, choosing = false,
-                panic = false, review = finished, before = null, following = true,
+                panic = false, review = finished, before = null, following = true, night = false,
             )
         }
+        if (kept != null) {
+            mutableState.update {
+                it.copy(
+                    screen = Screen.EXPLORE, route = null, options = emptyList(), destination = null,
+                    afterStop = null, resumable = kept,
+                )
+            }
+        }
+        if (finished == null) received?.let(::offerReceived)
     }
 
     /** Back button and close button. Returns false when there is nothing left to close. */
@@ -665,6 +782,7 @@ class AppViewModel(
         mutableState.update { it.copy(settings = settings) }
         if (replan) plan(keepNavigating = state.value.screen == Screen.NAVIGATING)
         else if (settings.alternatives != old.alternatives) refreshAlternatives()
+        updateNight()
     }
 
     private fun say(text: String) {

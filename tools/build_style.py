@@ -137,7 +137,41 @@ def style():
     }
 
 
+# Night driving: the same map with every colour turned calm and dim. No pure black, and
+# the labels stay clearly readable.
+NIGHT = {
+    LAND: "#182230", BLOCK: "#1B2634", PARK: "#1C3330", WOOD: "#1A302C", WATER: "#10314A",
+    ROAD: "#3A475A", CASING: "#222D3C", SHADE: "#05090F", HIGHWAY: "#8A7442", HIGHWAY_CASING: "#4F4329",
+    MAIN: "#6C6247", MAIN_CASING: "#403A2B", INK: "#C3CDD9",
+    "#E9E9EF": "#202B3B", "#FBE4E4": "#33242B", "#B9BCC4": "#4A5566", "#CFC5B8": "#4E5666",
+    "#EDEBE7": "#253142", "#E6E7EC": "#2A3749", "#D7DCE6": "#324156", "#33454D": "#D5DEE8",
+    "#FFFFFF": "#111A26",
+    "#B4610A": "#E3A766", "#3F5FB8": "#93AEEB", "#8A4FA8": "#C9A0DE", "#6D5446": "#C9B2A4",
+    "#B3372A": "#EC9A91", "#3C7D2A": "#92CB84", "#1F6FB2": "#86BFEA",
+}
+
+
+def night():
+    def dim(value):
+        if isinstance(value, str):
+            return NIGHT.get(value, value)
+        if isinstance(value, list):
+            return [dim(item) for item in value]
+        if isinstance(value, dict):
+            return {key: dim(item) for key, item in value.items()}
+        return value
+
+    result = style()
+    result["name"] = "Safe Road Night"
+    for item in result["layers"]:
+        if "paint" in item:
+            item["paint"] = dim(item["paint"])
+    result["light"]["intensity"] = 0.12
+    return result
+
+
 if __name__ == "__main__":
-    target = Path(__file__).resolve().parent.parent / "android/src/main/assets/soft_style.json"
-    target.write_text(json.dumps(style(), ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"wrote {target}")
+    assets = Path(__file__).resolve().parent.parent / "android/src/main/assets"
+    for name, content in (("soft_style.json", style()), ("soft_style_night.json", night())):
+        (assets / name).write_text(json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"wrote {assets / name}")

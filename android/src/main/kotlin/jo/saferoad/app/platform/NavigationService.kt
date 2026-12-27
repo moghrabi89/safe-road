@@ -63,9 +63,9 @@ class NavigationService : Service() {
         return START_NOT_STICKY
     }
 
-    /** Swiping the app away means the trip is over. */
+    /** Swiping the app away stops the guidance, and the trip is offered again next time. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        host.navigation.endTrip()
+        host.navigation.endTrip(interrupted = true)
         stopSelf()
     }
 

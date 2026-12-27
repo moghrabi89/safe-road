@@ -1,5 +1,7 @@
 package jo.saferoad.app
 
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -129,6 +131,41 @@ class ScreenshotTest {
         it.startNavigation()
         it.onPosition(LatLng(31.953, 35.91))
         it.select(it.state.value.options.first { option -> option.route.exposedMeters > 1000 }.kind)
+    }
+
+    @Test
+    fun floating() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        val model = AppViewModel(engine(), MemoryStore(places), {})
+        model.onPosition(LatLng(31.95, 35.91))
+        model.choose(cafe)
+        model.startNavigation()
+        model.onPosition(LatLng(31.953, 35.91))
+        val driving = model.state.value
+        compose.setContent {
+            SafeRoadTheme {
+                androidx.compose.foundation.layout.Box(
+                    androidx.compose.ui.Modifier.size(180.dp, 240.dp),
+                ) { jo.saferoad.app.ui.FloatingTrip(driving) { FakeMap("map_nav") } }
+            }
+        }
+        compose.onRoot().captureRoboImage("../docs/screenshots/floating.png")
+    }
+
+    @Test
+    fun night() = capture("night", "map_night") {
+        it.onPosition(LatLng(31.95, 35.91))
+        it.choose(cafe)
+        it.startNavigation()
+        it.onPosition(LatLng(31.953, 35.91))
+    }
+
+    @Test
+    fun resume() = capture("resume", "map_home") {
+        it.onPosition(LatLng(31.95, 35.91))
+        it.choose(cafe)
+        it.startNavigation()
+        it.endTrip(interrupted = true)
     }
 
     @Test

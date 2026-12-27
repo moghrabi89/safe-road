@@ -11,6 +11,7 @@ import jo.saferoad.app.platform.NavigationHost
 import jo.saferoad.app.platform.NavigationService
 import jo.saferoad.app.platform.OfflineEngine
 import jo.saferoad.app.platform.Speaker
+import jo.saferoad.app.platform.expandMapLink
 import kotlinx.coroutines.MainScope
 import org.maplibre.android.MapLibre
 import java.io.File
@@ -28,6 +29,7 @@ class SafeRoadApplication : Application(), NavigationHost {
             OfflineEngine(this),
             PreferencesStore(getSharedPreferences("settings", MODE_PRIVATE)),
             { speaker.speak(it) },
+            expand = ::expandMapLink,
         )
     }
 
@@ -35,10 +37,13 @@ class SafeRoadApplication : Application(), NavigationHost {
     val offlineMaps by lazy { OfflineMaps(mapFolder, MainScope()) }
     val connectivity by lazy { Connectivity(this) }
 
-    /** The map style that reads the downloaded files. */
-    val downloadedStyle by lazy {
-        val style = assets.open("soft_style.json").bufferedReader().use { it.readText() }
-        offlineStyle(style, "file://${mapFolder.absolutePath}")
+    /** The map styles that read the downloaded files. */
+    val downloadedStyle by lazy { downloaded("soft_style.json") }
+    val downloadedNightStyle by lazy { downloaded("soft_style_night.json") }
+
+    private fun downloaded(asset: String): String {
+        val style = assets.open(asset).bufferedReader().use { it.readText() }
+        return offlineStyle(style, "file://${mapFolder.absolutePath}")
     }
 
     /** Whether the activity is on screen. */
