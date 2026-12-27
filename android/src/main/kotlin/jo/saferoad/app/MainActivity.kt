@@ -1,5 +1,11 @@
 package jo.saferoad.app
 
+import jo.saferoad.app.platform.locateStep
+import jo.saferoad.app.platform.LocateStep
+import androidx.core.location.LocationManagerCompat
+import android.provider.Settings
+import android.net.Uri
+import android.location.LocationManager
 import jo.saferoad.app.ui.FloatingTrip
 import jo.saferoad.app.platform.incomingText
 import jo.saferoad.app.platform.FloatingWindow
@@ -44,9 +50,36 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val maps by app.offlineMaps.state.collectAsStateWithLifecycle()
             val online by app.connectivity.online.collectAsStateWithLifecycle()
+            var askedByButton by remember { mutableStateOf(false) }
             val permissions = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions(),
-            ) { if (hasLocation()) app.location.start() }
+            ) {
+                if (hasLocation()) {
+                    app.location.start()
+                    if (askedByButton) locate()
+                } else if (askedByButton &&
+                    !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)
+                ) {
+                    // Refused for good: only the phone's settings can change it now.
+                    open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+                askedByButton = false
+            }
+            val onLocate = {
+                when (locateStep(hasLocation(), locationOn())) {
+                    LocateStep.ASK_PERMISSION -> {
+                        askedByButton = true
+                        permissions.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
+                    }
+                    LocateStep.TURN_ON_LOCATION -> open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    LocateStep.SHOW -> locate()
+                }
+            }
 
             LaunchedEffect(state.settings.welcomed) {
                 // Asked separately: someone updating already granted the location but not this one.
@@ -98,7 +131,7 @@ class MainActivity : ComponentActivity() {
                 if (floating) {
                     FloatingTrip(state) { movable(map) }
                 } else {
-                    MainScreen(state, viewModel, offline, PhoneActions.of(this), { centre[0] }) { movable(map) }
+                    MainScreen(state, viewModel, offline, PhoneActions.of(this), { centre[0] }, onLocate) { movable(map) }
                 }
             }
         }
@@ -139,6 +172,19 @@ class MainActivity : ComponentActivity() {
         // During a trip the foreground service keeps the location running.
         if (app.navigation.state.value.screen != Screen.NAVIGATING) app.location.stop()
         super.onStop()
+    }
+
+    private fun locate() {
+        app.location.start()
+        app.navigation.locate()
+    }
+
+    private fun locationOn() =
+        LocationManagerCompat.isLocationEnabled(getSystemService(LocationManager::class.java))
+
+    /** Some phones lack a settings screen; that must not crash a drive. */
+    private fun open(intent: Intent) {
+        runCatching { startActivity(intent) }
     }
 
     private fun hasLocation() = listOf(

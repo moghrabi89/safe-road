@@ -69,6 +69,10 @@ data class UiState(
     val busy: Boolean = false,
     val settings: Settings = Settings(),
     val position: LatLng? = null,
+    /** How far off the position may be, in metres. */
+    val accuracy: Double? = null,
+    /** Counts requests to show the driver's own position on the map. */
+    val locate: Int = 0,
     /** Direction of travel, only while the car is clearly moving. */
     val heading: Double? = null,
     /** The map is drawn for night driving. */

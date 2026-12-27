@@ -1,5 +1,10 @@
 package jo.saferoad.app.ui
 
+import kotlin.math.sin
+import kotlin.math.cos
+import kotlin.math.PI
+import org.maplibre.geojson.Polygon
+import org.maplibre.android.style.layers.FillLayer
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animate
@@ -188,6 +193,34 @@ fun MapPane(
             draw(Geo.interpolate(from!!, car!!, t.toDouble()))
         }
     }
+    // How sure the phone is of itself; while driving only a poor signal is worth showing.
+    val ring = accuracyRing(state.position, state.accuracy, atLeast = if (driving) 30.0 else 12.0)
+    LaunchedEffect(style, ring) {
+        style?.source("accuracy")?.setGeoJson(
+            FeatureCollection.fromFeatures(
+                listOfNotNull(ring).map { points ->
+                    Feature.fromGeometry(
+                        Polygon.fromLngLats(listOf(points.map { Point.fromLngLat(it.lon, it.lat) })),
+                    )
+                },
+            ),
+        )
+    }
+    // The locate button: to the driver, clear of the card that covers the lower part.
+    LaunchedEffect(map, state.locate) {
+        val ready = map ?: return@LaunchedEffect
+        val position = state.position ?: return@LaunchedEffect
+        if (state.locate == 0 || driving) return@LaunchedEffect
+        val camera = CameraPosition.Builder()
+            .target(MapPoint(position.lat, position.lon))
+            .zoom(16.5)
+            // The pin for choosing a place marks the true middle, so no shift while choosing.
+            .padding(0.0, 0.0, 0.0, if (state.picking) 0.0 else view.height * 0.3)
+        ready.animateCamera(CameraUpdateFactory.newCameraPosition(camera.build()), 800)
+    }
+    LaunchedEffect(map, state.picking) {
+        if (state.picking) map?.moveCamera(CameraUpdateFactory.paddingTo(0.0, 0.0, 0.0, 0.0))
+    }
     LaunchedEffect(style, state.destination) {
         style?.source("goal")?.setGeoJson(points(state.destination?.location))
     }
@@ -209,7 +242,7 @@ fun MapPane(
         ready.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 90, 120, 90, view.height * 3 / 5), 900)
     }
     // Follow the car, facing the way it actually moves, until the driver moves the map.
-    LaunchedEffect(map, state.screen, car, facing, state.following, floating) {
+    LaunchedEffect(map, state.screen, car, facing, state.following, floating, state.locate) {
         val ready = map ?: return@LaunchedEffect
         if (!driving) {
             ready.moveCamera(CameraUpdateFactory.paddingTo(0.0, 0.0, 0.0, 0.0))
@@ -238,7 +271,7 @@ private fun addOverlayLayers(style: Style, density: Float, night: Boolean) {
     val rim = if (night) "#0E1621" else "#FFFFFF"
     // Line metrics let the chosen route fade from one shade to another along its length.
     style.addSource(GeoJsonSource("route", GeoJsonOptions().withLineMetrics(true)))
-    for (id in listOf("others", "hazards", "focus", "me", "goal")) style.addSource(GeoJsonSource(id))
+    for (id in listOf("others", "hazards", "focus", "accuracy", "me", "goal")) style.addSource(GeoJsonSource(id))
     fun line(id: String, source: String, width: Float, vararg extra: PropertyValue<*>) =
         style.addLayerBelow(
             LineLayer(id, source).withProperties(
@@ -269,6 +302,13 @@ private fun addOverlayLayers(style: Style, density: Float, night: Boolean) {
     line("hazard-edge", "hazards", 10f, color(rim))
     line("hazard-line", "hazards", 7f, color("#7A1F1F"), PropertyFactory.lineDasharray(arrayOf(0.8f, 1.2f)))
 
+    style.addLayer(
+        FillLayer("accuracy-fill", "accuracy").withProperties(
+            PropertyFactory.fillColor(Color.parseColor("#2A7BE4")),
+            PropertyFactory.fillOpacity(0.14f),
+            PropertyFactory.fillOutlineColor(Color.parseColor("#2A7BE4")),
+        ),
+    )
     style.addImage("puck", puckImage(density))
     style.addImage("arrow", arrowImage(density))
     style.addImage("pin", pinImage(density))
@@ -360,6 +400,17 @@ private fun pinImage(density: Float): Bitmap {
 private fun points(point: LatLng?): FeatureCollection = FeatureCollection.fromFeatures(
     listOfNotNull(point?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }),
 )
+
+/** The circle the driver is somewhere inside, when it is wide enough to matter. */
+internal fun accuracyRing(position: LatLng?, accuracy: Double?, atLeast: Double): List<LatLng>? {
+    if (position == null || accuracy == null || accuracy < atLeast || accuracy > 1000) return null
+    val north = accuracy / Geo.METERS_PER_DEGREE
+    val east = north / cos(Math.toRadians(position.lat))
+    return (0..48).map { step ->
+        val angle = 2 * PI * (step % 48) / 48
+        LatLng(position.lat + north * cos(angle), position.lon + east * sin(angle))
+    }
+}
 
 /** The ways drawn beside the current one: never one whose turning has been driven past. */
 internal fun otherWays(state: UiState): List<RouteOption> {

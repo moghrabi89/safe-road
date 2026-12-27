@@ -25,6 +25,8 @@ import kotlinx.coroutines.launch
 /** A trip older than this is over, however it ended. */
 private const val RESUME_WITHIN = 6 * 60 * 60 * 1000L
 
+private const val AWAITING_FIX = "بانتظار إشارة الموقع… قد تتأخر داخل المباني."
+
 /** Shown when the car is where no road is known. */
 private const val OFF_STREETS = "أنت خارج الشوارع المعروفة. سأكمل حين تعود إلى الشارع."
 
@@ -87,6 +89,8 @@ class AppViewModel(
     private var resuming: SavedTrip? = null
     /** A destination is waiting for the first position before a route can be offered. */
     private var awaitingPosition = false
+    /** The driver asked to see where they are before the first fix arrived. */
+    private var awaitingLocate = false
     /** A place received during a trip, opened once it is over. */
     private var received: Place? = null
     private var arrived = false
@@ -279,6 +283,17 @@ class AppViewModel(
     }
 
     fun recenter() = mutableState.update { it.copy(following = true) }
+
+    /** Brings the map to the driver, or says why it cannot yet. */
+    fun locate() {
+        if (state.value.position == null) {
+            awaitingLocate = true
+            mutableState.update { it.copy(message = AWAITING_FIX) }
+            return
+        }
+        awaitingLocate = false
+        mutableState.update { it.copy(following = true, locate = it.locate + 1) }
+    }
 
     /** Keeps what the driver chose to go to; home and work have their own places. */
     private fun record(place: Place) {
@@ -594,7 +609,13 @@ class AppViewModel(
     fun onPosition(position: LatLng, heading: Double? = null, accuracy: Double? = null) {
         this.heading = heading
         this.accuracy = accuracy
-        mutableState.update { it.copy(position = position, heading = heading) }
+        mutableState.update {
+            it.copy(
+                position = position, heading = heading, accuracy = accuracy,
+                message = it.message.takeUnless { shown -> shown == AWAITING_FIX },
+            )
+        }
+        if (awaitingLocate) locate()
         if (awaitingPosition && state.value.screen == Screen.EXPLORE && state.value.destination != null) {
             awaitingPosition = false
             plan()

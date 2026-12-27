@@ -78,6 +78,8 @@ fun MainScreen(
     actions: PhoneActions = PhoneActions.NONE,
     /** The point under the middle of the map. */
     centre: () -> LatLng? = { null },
+    /** Asked for the driver's position: permission and the phone's setting are checked first. */
+    locate: () -> Unit = viewModel::locate,
     map: @Composable () -> Unit,
 ) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -100,38 +102,49 @@ fun MainScreen(
                     SearchPanel(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.TopCenter))
                 }
                 Screen.PREVIEW -> {
-                    val low = Modifier.align(Alignment.BottomCenter)
-                    when {
-                        state.review != null -> ReviewCard(state, viewModel, low)
-                        state.tour != null -> TourCard(state, viewModel, low)
-                        else -> PreviewCard(state, viewModel, { settingsOpen = true }, low)
+                    Column(Modifier.align(Alignment.BottomCenter), Arrangement.spacedBy(10.dp)) {
+                        LocateButton(locate)
+                        when {
+                            state.review != null -> ReviewCard(state, viewModel, Modifier)
+                            state.tour != null -> TourCard(state, viewModel, Modifier)
+                            else -> PreviewCard(state, viewModel, { settingsOpen = true }, Modifier)
+                        }
                     }
                 }
-                Screen.NAVIGATING -> NavigationOverlay(state, viewModel) { settingsOpen = true }
+                Screen.NAVIGATING -> NavigationOverlay(state, viewModel, locate) { settingsOpen = true }
             }
             val bottom = Modifier.align(Alignment.BottomCenter)
-            if (state.picking) {
-                SoftCard(bottom.fillMaxWidth()) {
-                    Text("حرّك الخريطة حتى يصير الدبوس فوق المكان", fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(10.dp))
-                    RaisedButton(
-                        "اختر هذا المكان", { centre()?.let(viewModel::pickAt) }, Modifier.fillMaxWidth(),
-                        Icons.Rounded.Navigation,
-                    )
-                    TextButton(viewModel::cancelPicking, Modifier.align(Alignment.CenterHorizontally)) { Text("إلغاء") }
-                }
-            }
-            if (state.screen == Screen.EXPLORE && state.pressed == null && !state.picking) {
-                when {
-                    state.loading -> Working("أجهّز خريطة الأردن…", bottom)
-                    state.busy -> Working("أبحث عن طريق هادئ…", bottom)
-                    state.resumable != null -> ResumeCard(state.resumable, viewModel, bottom)
-                    state.saving != null -> PickCard(state.saving, viewModel, bottom)
-                    state.results.isEmpty() ->
-                        HomeCard(
-                            state, viewModel, { settingsOpen = true }, offline?.let { { mapsOpen = true } },
-                            { placesOpen = true }, bottom,
-                        )
+            // The button rides above whichever card is showing.
+            val results = state.results.isNotEmpty() && !state.picking
+            if (state.screen == Screen.EXPLORE && state.pressed == null && !results) {
+                Column(bottom, Arrangement.spacedBy(10.dp)) {
+                    LocateButton(locate)
+                    if (!state.picking) {
+                        when {
+                            state.loading -> Working("أجهّز خريطة الأردن…", Modifier)
+                            state.busy -> Working("أبحث عن طريق هادئ…", Modifier)
+                            state.resumable != null -> ResumeCard(state.resumable, viewModel, Modifier)
+                            state.saving != null -> PickCard(state.saving, viewModel, Modifier)
+                            else ->
+                                HomeCard(
+                                    state, viewModel, { settingsOpen = true }, offline?.let { { mapsOpen = true } },
+                                    { placesOpen = true }, Modifier,
+                                )
+                        }
+                    }
+                    if (state.picking) {
+                        SoftCard(Modifier.fillMaxWidth()) {
+                            Text("حرّك الخريطة حتى يصير الدبوس فوق المكان", fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(10.dp))
+                            RaisedButton(
+                                "اختر هذا المكان", { centre()?.let(viewModel::pickAt) }, Modifier.fillMaxWidth(),
+                                Icons.Rounded.Navigation,
+                            )
+                            TextButton(viewModel::cancelPicking, Modifier.align(Alignment.CenterHorizontally)) {
+                                Text("إلغاء")
+                            }
+                        }
+                    }
                 }
             }
             if (state.pressed != null) PointActions(viewModel, state, bottom)
@@ -161,6 +174,12 @@ private fun ResumeCard(trip: SavedTrip, viewModel: AppViewModel, modifier: Modif
         RaisedButton("متابعة الرحلة", viewModel::resumeTrip, Modifier.fillMaxWidth(), Icons.Rounded.Navigation)
         TextButton(viewModel::dismissResume, Modifier.align(Alignment.CenterHorizontally)) { Text("لا، انتهت") }
     }
+}
+
+/** Always within reach: take the map back to where the driver is. */
+@Composable
+internal fun LocateButton(onClick: () -> Unit) {
+    SoftIconButton(Icons.Rounded.MyLocation, "موقعي الحالي", onClick)
 }
 
 /** Saved places first, then what is being avoided, readable at a glance. */

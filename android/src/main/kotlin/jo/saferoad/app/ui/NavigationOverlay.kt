@@ -7,7 +7,6 @@ import java.util.Date
 import java.text.SimpleDateFormat
 import jo.saferoad.core.RouteKind
 import androidx.compose.ui.semantics.Role
-import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Tune
@@ -71,7 +70,12 @@ internal fun icon(maneuver: Maneuver): ImageVector = when (maneuver) {
 }
 
 @Composable
-fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel, openSettings: () -> Unit) {
+fun BoxScope.NavigationOverlay(
+    state: UiState,
+    viewModel: AppViewModel,
+    locate: () -> Unit,
+    openSettings: () -> Unit,
+) {
     val progress = state.progress
     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         InstructionCard(progress)
@@ -109,9 +113,7 @@ fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel, openSett
         }
     } else {
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-        if (!state.following) {
-            SoftIconButton(Icons.Rounded.MyLocation, "ارجع إلى موقعي", viewModel::recenter)
-        }
+        LocateButton(locate)
         if (state.confirm != null) {
             ConfirmWay(state.confirm, viewModel::dismissConfirm, viewModel::confirmSelect)
         } else if (state.settings.alternatives && state.options.size > 1) {

@@ -1,5 +1,9 @@
 package jo.saferoad.app
 
+import jo.saferoad.core.Geo
+import jo.saferoad.app.ui.accuracyRing
+import jo.saferoad.app.platform.locateStep
+import jo.saferoad.app.platform.LocateStep
 import jo.saferoad.app.platform.FloatingWindow
 import jo.saferoad.core.LatLng
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +49,42 @@ class CompanionTest {
         onPosition(here)
         choose(cafe)
         startNavigation()
+    }
+
+    @Test
+    fun `the locate button brings the map to the driver, or waits for the first fix`() {
+        val model = model()
+        model.locate()
+        assertEquals(0, model.state.value.locate)
+        assertContains(model.state.value.message!!, "بانتظار")
+        model.onPosition(here, accuracy = 25.0)
+        assertEquals(1, model.state.value.locate)
+        assertEquals(25.0, model.state.value.accuracy)
+        assertNull(model.state.value.message)
+        model.locate()
+        assertEquals(2, model.state.value.locate)
+
+        model.choose(cafe)
+        model.startNavigation()
+        model.mapMovedByHand()
+        model.locate()
+        assertTrue(model.state.value.following)
+    }
+
+    @Test
+    fun `asks for what is missing before showing the position`() {
+        assertEquals(LocateStep.ASK_PERMISSION, locateStep(permitted = false, locationOn = true))
+        assertEquals(LocateStep.TURN_ON_LOCATION, locateStep(permitted = true, locationOn = false))
+        assertEquals(LocateStep.SHOW, locateStep(permitted = true, locationOn = true))
+    }
+
+    @Test
+    fun `draws the accuracy circle only when it says something`() {
+        assertNull(accuracyRing(here, 5.0, atLeast = 12.0))
+        assertNull(accuracyRing(here, null, atLeast = 12.0))
+        val ring = accuracyRing(here, 40.0, atLeast = 12.0)!!
+        assertEquals(ring.first(), ring.last())
+        ring.forEach { assertEquals(40.0, Geo.distance(here, it), 0.5) }
     }
 
     @Test
