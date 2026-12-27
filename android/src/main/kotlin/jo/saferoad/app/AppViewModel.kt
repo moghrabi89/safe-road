@@ -3,11 +3,13 @@ package jo.saferoad.app
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import jo.saferoad.core.Daylight
+import jo.saferoad.core.Geo
 import jo.saferoad.core.LatLng
 import jo.saferoad.core.Navigator
 import jo.saferoad.core.Place
 import jo.saferoad.core.Progress
 import jo.saferoad.core.RouteKind
+import jo.saferoad.core.RouteOption
 import jo.saferoad.core.RouteRequest
 import jo.saferoad.core.RouteResult
 import jo.saferoad.core.VoiceGuide
@@ -19,11 +21,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** How many past destinations are kept. */
-private const val RECENTS = 5
+/** How many chosen destinations the history keeps. */
+private const val HISTORY = 50
+private const val FAVORITES = 100
+
+/** Other ways are looked up again after driving this far. */
+private const val ALTERNATIVES_EVERY = 300.0
+
+/** A fix this rough says nothing about which street the car is on. */
+private const val USELESS_ACCURACY = 80.0
 
 /** How many trips the journal keeps. */
 private const val JOURNAL = 200
+
+/** Ways sharing this much of their points with the current one are not another way. */
+private const val SAME_WAY = 0.9
 
 class AppViewModel(
     private val engine: Engine,
@@ -39,6 +51,9 @@ class AppViewModel(
     private var searchJob: Job? = null
     private var routeJob: Job? = null
     private var offRouteFixes = 0
+    private var accuracy: Double? = null
+    private var alternativesJob: Job? = null
+    private var alternativesAt: LatLng? = null
     private var arrived = false
     private var heading: Double? = null
     /** The trip being driven, kept for the journal. */
@@ -75,13 +90,23 @@ class AppViewModel(
 
     fun goToPressed() {
         val point = state.value.pressed ?: return
-        choose(Place("نقطة على الخريطة", "point", point))
+        atPoint(point, ::choose)
+    }
+
+    /** A bare point is named after its street, so that it can be told apart later. */
+    private fun atPoint(point: LatLng, use: (Place) -> Unit) {
+        viewModelScope.launch {
+            val street = guarded { engine.streetName(point) }.orEmpty()
+            val name = if (street.isEmpty()) "نقطة على الخريطة" else "قرب $street"
+            use(Place(name, "point", point))
+        }
     }
 
     fun choose(place: Place) {
         searchJob?.cancel()
         state.value.saving?.let { return save(it, place) }
         val stopping = state.value.resting
+        if (!stopping) record(place)
         mutableState.update {
             it.copy(
                 destination = place,
@@ -105,13 +130,63 @@ class AppViewModel(
 
     fun savePressed(slot: SavedSlot) {
         val point = state.value.pressed ?: return
-        save(slot, Place("نقطة على الخريطة", "point", point))
+        atPoint(point) { save(slot, it) }
     }
 
     fun forget(slot: SavedSlot) = updateSettings(state.value.settings.save(slot, null))
 
-    fun clearRecents() = updateSettings(state.value.settings.copy(recents = emptyList()))
+    /** Adds [place] to the favourites, or takes it out when it is already there. */
+    fun toggleFavorite(place: Place) {
+        val settings = state.value.settings
+        val others = settings.favorites.filter { it.location != place.location }
+        val kept = others.size < settings.favorites.size
+        updateSettings(settings.copy(favorites = if (kept) others else (listOf(place) + others).take(FAVORITES)))
+        mutableState.update { it.copy(message = if (kept) "أزيل من المفضلة." else "أضيف إلى المفضلة.") }
+    }
 
+    fun favoritePressed() {
+        val point = state.value.pressed ?: return
+        mutableState.update { it.copy(pressed = null) }
+        atPoint(point) { toggleFavorite(it) }
+    }
+
+    fun renameFavorite(place: Place, name: String) {
+        if (name.isBlank()) return
+        val settings = state.value.settings
+        updateSettings(
+            settings.copy(favorites = settings.favorites.map { if (it == place) it.copy(name = name.trim()) else it }),
+        )
+    }
+
+    fun forgetVisit(visit: Visit) =
+        updateSettings(state.value.settings.copy(history = state.value.settings.history - visit))
+
+    fun clearHistory() = updateSettings(state.value.settings.copy(history = emptyList()))
+
+    fun startPicking() = mutableState.update { it.copy(picking = true, pressed = null, query = "", results = emptyList()) }
+
+    fun cancelPicking() = mutableState.update { it.copy(picking = false) }
+
+    /** Takes the point under the pin: as home or work, or to ask what to do with it. */
+    fun pickAt(point: LatLng) {
+        mutableState.update { it.copy(picking = false) }
+        val slot = state.value.saving
+        if (slot != null) atPoint(point) { save(slot, it) } else mutableState.update { it.copy(pressed = point) }
+    }
+
+    fun mapMovedByHand() {
+        if (state.value.screen == Screen.NAVIGATING) mutableState.update { it.copy(following = false) }
+    }
+
+    fun recenter() = mutableState.update { it.copy(following = true) }
+
+    /** Keeps what the driver chose to go to; home and work have their own places. */
+    private fun record(place: Place) {
+        val settings = state.value.settings
+        if (listOfNotNull(settings.home, settings.work).any { it.location == place.location }) return
+        val history = listOf(Visit(place, now())) + settings.history.filter { it.place.location != place.location }
+        updateSettings(settings.copy(history = history.take(HISTORY)))
+    }
     /** Drives to home or work, or starts picking it when it is not set yet. */
     fun goTo(slot: SavedSlot) {
         val place = state.value.settings.saved(slot)
@@ -174,7 +249,38 @@ class AppViewModel(
         val route = (result as? RouteResult.Success)?.route ?: return explain(result)
         follow(route)
         mutableState.update {
-            it.copy(busy = false, route = route, kind = used, options = emptyList(), screen = Screen.NAVIGATING)
+            it.copy(
+                busy = false, route = route, kind = used, options = listOf(RouteOption(used, route)),
+                screen = Screen.NAVIGATING,
+            )
+        }
+        state.value.position?.let(::advance)
+        refreshAlternatives()
+    }
+
+    /** Looks up the other ways from here, without disturbing the one being driven. */
+    private fun refreshAlternatives() {
+        val current = state.value
+        val position = current.position ?: return
+        val destination = current.destination ?: return
+        alternativesAt = position
+        alternativesJob?.cancel()
+        if (current.screen != Screen.NAVIGATING || !current.settings.alternatives) return
+        alternativesJob = viewModelScope.launch {
+            val request = RouteRequest(
+                position, destination.location, current.settings.avoid, heading, current.settings.practice,
+            )
+            val found = guarded { engine.routes(request) } ?: return@launch
+            mutableState.update { latest ->
+                val route = latest.route
+                if (latest.screen != Screen.NAVIGATING || route == null) return@update latest
+                val driven = route.points.toHashSet()
+                val others = found.options.filter { option ->
+                    option.kind != latest.kind &&
+                        option.route.points.count { it in driven } < option.route.points.size * SAME_WAY
+                }
+                latest.copy(options = listOf(RouteOption(latest.kind, route)) + others)
+            }
         }
     }
 
@@ -203,10 +309,13 @@ class AppViewModel(
         val driving = current.screen == Screen.NAVIGATING
         if (driving) {
             follow(option.route)
-            current.position?.let(::advance)
             say("تم تغيير الطريق.")
         }
         mutableState.update { it.copy(kind = kind, route = option.route, choosing = false) }
+        if (driving) {
+            current.position?.let(::advance)
+            refreshAlternatives()
+        }
     }
 
     /** Offers the ways from where the car is now. */
@@ -239,25 +348,18 @@ class AppViewModel(
             return
         }
         follow(route)
-        current.destination?.let(::remember)
+        alternativesAt = current.position
         trip = TripRecord(
             at = now(), meters = route.meters.toInt(), before = current.before,
             practice = current.kind == RouteKind.PRACTICE, role = current.settings.role,
         )
         mutableState.update {
-            it.copy(screen = Screen.NAVIGATING, customStart = null, message = null, tour = null, review = null)
+            it.copy(
+                screen = Screen.NAVIGATING, customStart = null, message = null, tour = null, review = null,
+                following = true, picking = false,
+            )
         }
         say("سنسير معاً بهدوء. يمكنك التوقف متى شئت.")
-    }
-
-    /** Keeps the latest destinations; home, work and bare map points are not worth listing. */
-    private fun remember(place: Place) {
-        val settings = state.value.settings
-        val named = place.kind != "point" &&
-            listOfNotNull(settings.home, settings.work).none { it.location == place.location }
-        if (!named) return
-        val recents = (listOf(place) + settings.recents.filter { it.location != place.location }).take(RECENTS)
-        updateSettings(settings.copy(recents = recents))
     }
 
     private fun follow(route: jo.saferoad.core.Route) {
@@ -268,23 +370,31 @@ class AppViewModel(
         mutableState.update { it.copy(progress = null) }
     }
 
-    fun onPosition(position: LatLng, heading: Double? = null) {
+    fun onPosition(position: LatLng, heading: Double? = null, accuracy: Double? = null) {
         this.heading = heading
-        mutableState.update { it.copy(position = position) }
+        this.accuracy = accuracy
+        mutableState.update { it.copy(position = position, heading = heading) }
         if (state.value.screen != Screen.NAVIGATING) return
         advance(position)
     }
 
     private fun advance(position: LatLng) {
-        val progress: Progress = navigator?.update(position) ?: return
+        val progress: Progress = navigator?.update(position, heading, accuracy) ?: return
         mutableState.update { it.copy(progress = progress) }
         guide.announce(progress, hazardsOnly = state.value.resting)?.let(::say)
-        // A few consecutive fixes, so that GPS noise does not trigger a new route.
         arrived = arrived || progress.arrived // leaving the car park afterwards is not a detour
-        offRouteFixes = if (progress.offRoute && !arrived) offRouteFixes + 1 else 0
-        if (offRouteFixes >= 4 && !state.value.busy) {
+        val trusted = (accuracy ?: 0.0) <= USELESS_ACCURACY
+        offRouteFixes = if (progress.offRoute && !arrived && trusted) offRouteFixes + 1 else 0
+        // Someone pulling over to calm down is not to be told about new routes.
+        if (state.value.resting || state.value.busy) return
+        // Far off is certain sooner than a few metres off.
+        if (offRouteFixes >= if (progress.strayed > 60) 2 else 3) {
             offRouteFixes = 0
+            say("لا بأس، أحسب طريقاً من هنا.")
             plan(keepNavigating = true)
+        } else if (!progress.offRoute) {
+            val last = alternativesAt
+            if (last != null && Geo.distance(last, position) > ALTERNATIVES_EVERY) refreshAlternatives()
         }
     }
 
@@ -370,12 +480,13 @@ class AppViewModel(
     fun endTrip() {
         if (state.value.screen != Screen.NAVIGATING) return
         routeJob?.cancel()
+        alternativesJob?.cancel()
         val finished = trip.takeIf { state.value.settings.tracking }
         trip = null
         mutableState.update {
             it.copy(
                 screen = Screen.PREVIEW, progress = null, busy = false, resting = false, choosing = false,
-                panic = false, review = finished, before = null,
+                panic = false, review = finished, before = null, following = true,
             )
         }
     }
@@ -388,6 +499,7 @@ class AppViewModel(
             current.review != null -> rateAfter(null)
             current.tour != null -> tour(null)
             current.pressed != null -> dismissPressed()
+            current.picking -> cancelPicking()
             current.choosing -> closeOptions()
             current.saving != null -> pickFor(null)
             current.resting -> resume()
@@ -416,6 +528,7 @@ class AppViewModel(
         store.save(settings)
         mutableState.update { it.copy(settings = settings) }
         if (replan) plan(keepNavigating = state.value.screen == Screen.NAVIGATING)
+        else if (settings.alternatives != old.alternatives) refreshAlternatives()
     }
 
     private fun say(text: String) {

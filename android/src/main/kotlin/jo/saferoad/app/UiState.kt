@@ -4,6 +4,7 @@ import jo.saferoad.core.AvoidOptions
 import jo.saferoad.core.LatLng
 import jo.saferoad.core.Place
 import jo.saferoad.core.TripRole
+import kotlinx.serialization.Serializable
 import jo.saferoad.core.Practice
 import jo.saferoad.core.Progress
 import jo.saferoad.core.Route
@@ -11,6 +12,10 @@ import jo.saferoad.core.RouteKind
 import jo.saferoad.core.RouteOption
 
 enum class Screen { EXPLORE, PREVIEW, NAVIGATING }
+
+/** A destination the driver chose, and when. */
+@Serializable
+data class Visit(val place: Place, val at: Long)
 
 /** The two places a driver can keep under their own name. */
 enum class SavedSlot(val label: String) { HOME("البيت"), WORK("العمل") }
@@ -23,8 +28,12 @@ data class Settings(
     val welcomed: Boolean = false,
     val home: Place? = null,
     val work: Place? = null,
-    /** Latest destinations first. */
-    val recents: List<Place> = emptyList(),
+    /** Places the driver chose to keep, under names of their own. */
+    val favorites: List<Place> = emptyList(),
+    /** Every destination chosen, latest first. */
+    val history: List<Visit> = emptyList(),
+    /** Whether other ways are shown on the map while driving. */
+    val alternatives: Boolean = true,
     val role: TripRole = TripRole.DRIVER,
     /** Someone to call or message from the calm screen. */
     val contactName: String = "",
@@ -48,6 +57,12 @@ data class UiState(
     val busy: Boolean = false,
     val settings: Settings = Settings(),
     val position: LatLng? = null,
+    /** Direction of travel, only while the car is clearly moving. */
+    val heading: Double? = null,
+    /** The driver is choosing a place by moving the map under a pin. */
+    val picking: Boolean = false,
+    /** Whether the camera follows the car; off after the driver moves the map. */
+    val following: Boolean = true,
     /** A start chosen on the map; null means the current position. */
     val customStart: LatLng? = null,
     val destination: Place? = null,

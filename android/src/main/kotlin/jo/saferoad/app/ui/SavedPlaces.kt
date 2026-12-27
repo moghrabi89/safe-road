@@ -18,6 +18,9 @@ import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.PinDrop
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,7 +37,12 @@ val SavedSlot.color get() = if (this == SavedSlot.HOME) Color(0xFF109E8C) else C
 
 /** Home and work as two keys, then the latest destinations. */
 @Composable
-fun SavedPlaces(settings: Settings, viewModel: AppViewModel, modifier: Modifier = Modifier) {
+fun SavedPlaces(
+    settings: Settings,
+    viewModel: AppViewModel,
+    openPlaces: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
             SavedSlot.entries.forEach { slot ->
@@ -62,16 +70,28 @@ fun SavedPlaces(settings: Settings, viewModel: AppViewModel, modifier: Modifier 
                 }
             }
         }
-        settings.recents.take(2).forEach { place ->
+        (settings.favorites.take(2).map { it to Icons.Rounded.Star } +
+            settings.history.map { it.place }.filter { visit -> settings.favorites.none { it.location == visit.location } }
+                .take(1).map { it to Icons.Rounded.History }).forEach { (place, icon) ->
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
                     .clickable { viewModel.choose(place) }
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.History, "وجهة سابقة", Modifier.size(20.dp), tint = Palette.Muted)
+                Icon(icon, null, Modifier.size(20.dp), tint = Palette.Muted)
                 Spacer(Modifier.width(10.dp))
                 Text(place.name, maxLines = 1)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            TextButton(openPlaces) {
+                Icon(Icons.Rounded.Star, null, Modifier.size(18.dp))
+                Text("  أماكني وسجلي")
+            }
+            TextButton(viewModel::startPicking) {
+                Icon(Icons.Rounded.PinDrop, null, Modifier.size(18.dp))
+                Text("  اختر من الخريطة")
             }
         }
     }

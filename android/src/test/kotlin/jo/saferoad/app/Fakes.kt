@@ -49,6 +49,8 @@ class FakeEngine(var result: RouteResult = RouteResult.Success(sampleRoute)) : E
         return RouteOptions(listOf(RouteOption(RouteKind.CALM, found.route)) + extra)
     }
     var street = true
+    var streetNamed = "شارع الرينبو"
+    override suspend fun streetName(point: LatLng) = streetNamed
     override suspend fun hasStreet(point: LatLng) = street
     override suspend fun search(query: String, near: LatLng?) = listOf(cafe)
     override suspend fun restStops(near: LatLng, avoid: AvoidOptions) = listOf(cafe)

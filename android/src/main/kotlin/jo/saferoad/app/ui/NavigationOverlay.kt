@@ -1,5 +1,12 @@
 package jo.saferoad.app.ui
 
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import jo.saferoad.core.RouteKind
+import androidx.compose.ui.semantics.Role
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.AltRoute
@@ -99,10 +106,19 @@ fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel, openSett
             }
         }
     } else {
-        SoftCard(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+        if (!state.following) {
+            SoftIconButton(Icons.Rounded.MyLocation, "ارجع إلى موقعي", viewModel::recenter)
+        }
+        if (state.settings.alternatives && state.options.size > 1) AlternativesBar(state, viewModel::select)
+        SoftCard(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("المتبقي", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+                    val left = remainingSeconds(state)
+                    Text(
+                        left?.let { "${ArabicText.duration(it)} · تصل ${clock(it)}" } ?: "المتبقي",
+                        style = MaterialTheme.typography.bodySmall, color = Palette.Muted,
+                    )
                     Text(
                         progress?.let { ArabicText.distance(it.remainingMeters) } ?: "…",
                         style = MaterialTheme.typography.headlineSmall,
@@ -115,6 +131,50 @@ fun BoxScope.NavigationOverlay(state: UiState, viewModel: AppViewModel, openSett
             }
             Spacer(Modifier.height(12.dp))
             RaisedButton("أريد أن أتوقف", viewModel::panic, Modifier.fillMaxWidth(), Icons.Rounded.PauseCircle)
+        }
+        }
+    }
+}
+
+/** What is left of the chosen route, in proportion to the distance still to drive. */
+private fun remainingSeconds(state: UiState): Double? {
+    val route = state.route ?: return null
+    val progress = state.progress ?: return null
+    if (route.meters <= 0) return null
+    return route.seconds * (progress.remainingMeters / route.meters).coerceIn(0.0, 1.0)
+}
+
+private fun clock(secondsFromNow: Double): String =
+    SimpleDateFormat("H:mm", Locale.US).format(Date(System.currentTimeMillis() + (secondsFromNow * 1000).toLong()))
+
+/** The other ways from here, fastest first, each in its own colour: one touch takes one. */
+@Composable
+private fun AlternativesBar(state: UiState, onSelect: (RouteKind) -> Unit) {
+    val timed = state.options.map { option ->
+        val seconds = if (option.kind == state.kind) remainingSeconds(state) else null
+        option to (seconds ?: option.route.seconds)
+    }.sortedBy { it.second }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+        timed.take(4).forEach { (option, seconds) ->
+            val look = option.kind.look
+            val chosen = option.kind == state.kind
+            Column(
+                Modifier.weight(1f).softShadow(18.dp, blur = 10.dp, dy = 4.dp).clip(RoundedCornerShape(18.dp))
+                    .background(if (chosen) look.deep else Color.White)
+                    .selectable(chosen, role = Role.RadioButton) { onSelect(option.kind) }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    ArabicText.duration(seconds), fontWeight = FontWeight.Bold, maxLines = 1,
+                    color = if (chosen) Color.White else look.deep,
+                )
+                Text(
+                    (if (option.route.exposedMeters >= 1) "⚠ " else "") + look.label,
+                    style = MaterialTheme.typography.bodySmall, maxLines = 1,
+                    color = if (chosen) Color.White else Palette.Muted,
+                )
+            }
         }
     }
 }

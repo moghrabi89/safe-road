@@ -9,7 +9,7 @@ import android.os.Looper
 import jo.saferoad.core.LatLng
 
 /** GPS through the system service, so no Google Play Services are required. */
-class LocationSource(context: Context, private val onPosition: (LatLng, Double?) -> Unit) {
+class LocationSource(context: Context, private val onPosition: (LatLng, Double?, Double?) -> Unit) {
     private val manager = context.getSystemService(LocationManager::class.java)
     private var lastGps = 0L
     private val listener = object : LocationListener {
@@ -19,7 +19,8 @@ class LocationSource(context: Context, private val onPosition: (LatLng, Double?)
             if (gps) lastGps = location.time else if (location.time - lastGps < 10_000) return
             // A direction is only trustworthy once the car is clearly moving.
             val heading = location.bearing.toDouble().takeIf { location.hasBearing() && location.speed > 2f }
-            onPosition(LatLng(location.latitude, location.longitude), heading)
+            val accuracy = location.accuracy.toDouble().takeIf { location.hasAccuracy() }
+            onPosition(LatLng(location.latitude, location.longitude), heading, accuracy)
         }
 
         // Required on Android 10 and older.
@@ -38,7 +39,7 @@ class LocationSource(context: Context, private val onPosition: (LatLng, Double?)
                 manager.getLastKnownLocation(provider)
                     ?.takeIf { System.currentTimeMillis() - it.time < 120_000 }
                     ?.let(listener::onLocationChanged)
-                manager.requestLocationUpdates(provider, 1000L, 2f, listener, Looper.getMainLooper())
+                manager.requestLocationUpdates(provider, 1000L, 0f, listener, Looper.getMainLooper())
             }
         }
     }

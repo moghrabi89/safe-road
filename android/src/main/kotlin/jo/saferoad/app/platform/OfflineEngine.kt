@@ -99,6 +99,11 @@ class OfflineEngine(private val context: Context) : Engine {
         }.getOrNull()
     }
 
+    override suspend fun streetName(point: LatLng): String {
+        val local = router().await()
+        return withContext(Dispatchers.Default) { local.streetName(point) }
+    }
+
     override suspend fun hasStreet(point: LatLng): Boolean {
         val local = router().await()
         return withContext(Dispatchers.Default) { local.hasStreet(point) }

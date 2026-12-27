@@ -55,6 +55,8 @@ class ScreenshotTest {
         fun way(kind: RouteKind, minutes: Int, meters: Int, exposed: Int) = RouteOption(
             kind,
             sampleRoute.copy(
+                // Each way runs over its own streets, or the app would not show it as another.
+                points = sampleRoute.points.map { LatLng(it.lat, it.lon + kind.ordinal * 0.001) },
                 seconds = minutes * 60.0,
                 meters = meters.toDouble(),
                 exposures = if (exposed == 0) emptyList() else listOf(Exposure(Hazard.MAIN_ROAD, 1, 2, exposed.toDouble())),
@@ -72,7 +74,12 @@ class ScreenshotTest {
         )
     }
 
-    private val places = Settings(welcomed = true, home = cafe, recents = listOf(cafe.copy(name = "مستشفى الأردن")))
+    private val places = Settings(
+        welcomed = true,
+        home = cafe,
+        favorites = listOf(cafe.copy(name = "بيت أمي", location = LatLng(31.96, 35.9))),
+        history = listOf(Visit(cafe.copy(name = "مستشفى الأردن", location = LatLng(31.97, 35.9)), 1_700_000_000_000)),
+    )
 
     private fun capture(name: String, background: String = "map_over", prepare: (AppViewModel) -> Unit) {
         Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -136,6 +143,20 @@ class ScreenshotTest {
         compose.mainClock.autoAdvance = false
         compose.onRoot().captureRoboImage("../docs/screenshots/offline.png")
     }
+
+    @Test
+    fun places() {
+        val model = AppViewModel(engine(), MemoryStore(places), {})
+        compose.setContent {
+            SafeRoadTheme {
+                androidx.compose.material3.Surface { jo.saferoad.app.ui.PlacesContent(places, model) {} }
+            }
+        }
+        compose.onRoot().captureRoboImage("../docs/screenshots/places.png")
+    }
+
+    @Test
+    fun picking() = capture("picking", "map_home") { it.startPicking() }
 
     @Test
     fun panic() = capture("panic", "map_nav") {

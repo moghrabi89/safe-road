@@ -45,12 +45,6 @@ fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit, onShare: (
                 TextButton({ onChange(settings.copy(avoid = avoid.copy(blocked = emptyList()))) }) { Text("مسحها") }
             }
         }
-        if (settings.home != null || settings.work != null || settings.recents.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("البيت والعمل والوجهات الأخيرة", Modifier.weight(1f))
-                TextButton({ onChange(settings.copy(home = null, work = null, recents = emptyList())) }) { Text("مسحها") }
-            }
-        }
         SupportSettings(settings, onChange, onShare)
         OutlinedTextField(
             value = settings.serverUrl,

@@ -1,5 +1,7 @@
 package jo.saferoad.app.ui
 
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,13 @@ fun PreviewCard(state: UiState, viewModel: AppViewModel, openSettings: () -> Uni
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         maxLines = 2,
+                    )
+                }
+                state.destination?.let { place ->
+                    val kept = state.settings.favorites.any { it.location == place.location }
+                    SoftIconButton(
+                        if (kept) Icons.Rounded.Star else Icons.Rounded.StarBorder, "المفضلة",
+                        { viewModel.toggleFavorite(place) },
                     )
                 }
                 SoftIconButton(Icons.Rounded.Tune, "ما الذي تتجنبه", openSettings)

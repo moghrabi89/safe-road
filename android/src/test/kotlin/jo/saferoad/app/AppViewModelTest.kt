@@ -60,11 +60,12 @@ class AppViewModelTest {
         model.onPosition(start)
         model.choose(cafe)
         model.startNavigation()
-        repeat(3) { model.onPosition(LatLng(31.97, 35.95)) }
-        assertEquals(1, engine.requests.size)
         model.onPosition(LatLng(31.97, 35.95))
-        assertEquals(2, engine.requests.size)
-        assertEquals(LatLng(31.97, 35.95), engine.requests.last().from)
+        assertEquals(1, engine.requests.size)
+        // Far from the route, the second fix is enough; the other ways are then looked up too.
+        model.onPosition(LatLng(31.97, 35.95))
+        assertEquals(3, engine.requests.size)
+        assertEquals(LatLng(31.97, 35.95), engine.requests[1].from)
     }
 
     @Test
@@ -196,13 +197,13 @@ class AppViewModelTest {
         model.goTo(SavedSlot.HOME)
         assertEquals("البيت", model.state.value.destination?.name)
         model.startNavigation()
-        assertTrue(store.settings.recents.isEmpty())
+        assertTrue(store.settings.history.isEmpty())
         model.forget(SavedSlot.HOME)
         assertEquals(null, store.settings.home)
     }
 
     @Test
-    fun `remembers recent destinations without repeating them`() {
+    fun `remembers destinations without repeating them`() {
         val store = MemoryStore()
         val model = viewModel(store)
         model.onPosition(start)
@@ -213,7 +214,7 @@ class AppViewModelTest {
             model.endTrip()
             model.back()
         }
-        assertEquals(places.reversed().take(5), store.settings.recents)
+        assertEquals(places.reversed(), store.settings.history.map { it.place })
     }
 
     @Test

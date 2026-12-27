@@ -24,9 +24,12 @@ class PreferencesStore(private val preferences: SharedPreferences) : SettingsSto
         welcomed = preferences.getBoolean("welcomed", false),
         home = place("home"),
         work = place("work"),
-        recents = preferences.getString("recents", null)
-            ?.let { runCatching { Json.decodeFromString(ListSerializer(Place.serializer()), it) }.getOrNull() }
-            ?: emptyList(),
+        favorites = places("favorites"),
+        history = preferences.getString("history", null)
+            ?.let { runCatching { Json.decodeFromString(ListSerializer(Visit.serializer()), it) }.getOrNull() }
+            // Carried over from the short list of earlier versions.
+            ?: places("recents").map { Visit(it, 0) },
+        alternatives = preferences.getBoolean("alternatives", true),
         role = TripRole.entries.firstOrNull { it.name == preferences.getString("role", null) } ?: TripRole.DRIVER,
         contactName = preferences.getString("contactName", "").orEmpty(),
         contactPhone = preferences.getString("contactPhone", "").orEmpty(),
@@ -45,7 +48,9 @@ class PreferencesStore(private val preferences: SharedPreferences) : SettingsSto
         putBoolean("welcomed", settings.welcomed)
         putString("home", settings.home?.let { Json.encodeToString(Place.serializer(), it) })
         putString("work", settings.work?.let { Json.encodeToString(Place.serializer(), it) })
-        putString("recents", Json.encodeToString(ListSerializer(Place.serializer()), settings.recents))
+        putString("favorites", Json.encodeToString(ListSerializer(Place.serializer()), settings.favorites))
+        putString("history", Json.encodeToString(ListSerializer(Visit.serializer()), settings.history))
+        putBoolean("alternatives", settings.alternatives)
         putString("role", settings.role.name)
         putString("contactName", settings.contactName)
         putString("contactPhone", settings.contactPhone)
@@ -54,6 +59,10 @@ class PreferencesStore(private val preferences: SharedPreferences) : SettingsSto
         putString("practice", settings.practice?.let { Json.encodeToString(Practice.serializer(), it) })
         Unit
     }
+
+    private fun places(key: String) = preferences.getString(key, null)
+        ?.let { runCatching { Json.decodeFromString(ListSerializer(Place.serializer()), it) }.getOrNull() }
+        ?: emptyList()
 
     private fun place(key: String) = preferences.getString(key, null)
         ?.let { runCatching { Json.decodeFromString(Place.serializer(), it) }.getOrNull() }

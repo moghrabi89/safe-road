@@ -47,6 +47,7 @@ private fun Heading(text: String) {
 fun SupportSettings(settings: Settings, onChange: (Settings) -> Unit, onShare: (String) -> Unit) {
     val avoid = settings.avoid
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Toggle("اعرض مسارات بديلة أثناء السير", settings.alternatives) { onChange(settings.copy(alternatives = it)) }
         Heading("من يستخدم التطبيق الآن؟")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TripRole.entries.forEach { role ->

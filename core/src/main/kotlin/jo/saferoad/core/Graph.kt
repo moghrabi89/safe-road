@@ -4,6 +4,7 @@ import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
 
@@ -235,6 +236,37 @@ class Graph(
         }
     }
 
+    /**
+     * The road a moving car is on: close by and running the way the car is heading. Without
+     * this a car would be put on a neighbouring street that merely passes nearer.
+     */
+    fun snapMoving(position: LatLng, heading: Double, radius: Double = 40.0): Snap? {
+        var best: Snap? = null
+        var bestScore = Double.MAX_VALUE
+        visitNear(position, radius) { edge ->
+            val candidate = project(position, edge)
+            if (candidate.distance > radius) return@visitNear
+            val shape = points(edge)
+            val along = Geo.bearing(shape[candidate.segment], shape[candidate.segment + 1])
+            val forward = abs((heading - along + 540) % 360 - 180)
+            val off = minOf(
+                if (allows(edge * 2)) forward else 180.0,
+                if (allows(edge * 2 + 1)) 180 - forward else 180.0,
+            )
+            if (off > ALIGNED) return@visitNear
+            // A degree of disagreement weighs like a fifth of a metre.
+            val score = candidate.distance + off / 5
+            if (score < bestScore) {
+                bestScore = score
+                best = candidate
+            }
+        }
+        return best
+    }
+
+    /** The name of the street at [position], empty when none is near or it has no name. */
+    fun streetName(position: LatLng): String = snap(position, radius = 60.0)?.let { name(it.edge) }.orEmpty()
+
     private fun project(position: LatLng, edge: Int): Snap {
         val shape = points(edge)
         var total = 0.0
@@ -285,6 +317,7 @@ class Graph(
 
     companion object {
         private const val CELL = 0.004
+        private const val ALIGNED = 45.0
         private const val MAGIC = 0x53524733 // "SRG3"
 
         fun key(high: Int, low: Int): Long = (high.toLong() shl 32) or (low.toLong() and 0xffffffffL)

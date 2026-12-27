@@ -1,5 +1,10 @@
 package jo.saferoad.app.ui
 
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.PinDrop
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.foundation.layout.offset
+import jo.saferoad.core.LatLng
 import jo.saferoad.app.platform.PhoneActions
 import androidx.compose.foundation.background
 import jo.saferoad.app.SavedSlot
@@ -70,16 +75,29 @@ fun MainScreen(
     viewModel: AppViewModel,
     offline: OfflineMapsUi? = null,
     actions: PhoneActions = PhoneActions.NONE,
+    /** The point under the middle of the map. */
+    centre: () -> LatLng? = { null },
     map: @Composable () -> Unit,
 ) {
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     var mapsOpen by rememberSaveable { mutableStateOf(false) }
+    var placesOpen by rememberSaveable { mutableStateOf(false) }
 
     Box(Modifier.fillMaxSize()) {
         map()
+        // The tip of the pin marks the middle of the map.
+        if (state.picking) {
+            Icon(
+                Icons.Rounded.LocationOn, "المكان المختار",
+                Modifier.align(Alignment.Center).offset(y = (-26).dp).size(52.dp),
+                tint = Palette.Brand,
+            )
+        }
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(16.dp)) {
             when (state.screen) {
-                Screen.EXPLORE -> SearchPanel(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.TopCenter))
+                Screen.EXPLORE -> if (!state.picking) {
+                    SearchPanel(state, viewModel, { settingsOpen = true }, Modifier.align(Alignment.TopCenter))
+                }
                 Screen.PREVIEW -> {
                     val low = Modifier.align(Alignment.BottomCenter)
                     when {
@@ -91,13 +109,27 @@ fun MainScreen(
                 Screen.NAVIGATING -> NavigationOverlay(state, viewModel) { settingsOpen = true }
             }
             val bottom = Modifier.align(Alignment.BottomCenter)
-            if (state.screen == Screen.EXPLORE && state.pressed == null) {
+            if (state.picking) {
+                SoftCard(bottom.fillMaxWidth()) {
+                    Text("حرّك الخريطة حتى يصير الدبوس فوق المكان", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(10.dp))
+                    RaisedButton(
+                        "اختر هذا المكان", { centre()?.let(viewModel::pickAt) }, Modifier.fillMaxWidth(),
+                        Icons.Rounded.Navigation,
+                    )
+                    TextButton(viewModel::cancelPicking, Modifier.align(Alignment.CenterHorizontally)) { Text("إلغاء") }
+                }
+            }
+            if (state.screen == Screen.EXPLORE && state.pressed == null && !state.picking) {
                 when {
                     state.loading -> Working("أجهّز خريطة الأردن…", bottom)
                     state.busy -> Working("أبحث عن طريق هادئ…", bottom)
                     state.saving != null -> PickCard(state.saving, viewModel, bottom)
                     state.results.isEmpty() ->
-                        HomeCard(state, viewModel, { settingsOpen = true }, offline?.let { { mapsOpen = true } }, bottom)
+                        HomeCard(
+                            state, viewModel, { settingsOpen = true }, offline?.let { { mapsOpen = true } },
+                            { placesOpen = true }, bottom,
+                        )
                 }
             }
             if (state.pressed != null) PointActions(viewModel, state, bottom)
@@ -108,6 +140,7 @@ fun MainScreen(
         SettingsSheet(state.settings, viewModel::updateSettings, actions.share) { settingsOpen = false }
     }
     if (mapsOpen && offline != null) OfflineMapsSheet(offline) { mapsOpen = false }
+    if (placesOpen) PlacesSheet(state.settings, viewModel) { placesOpen = false }
     if (state.panic) PanicScreen(state, viewModel, actions)
     if (!state.settings.welcomed) {
         WelcomeScreen(state.settings.avoid) {
@@ -123,6 +156,7 @@ private fun HomeCard(
     viewModel: AppViewModel,
     openSettings: () -> Unit,
     openMaps: (() -> Unit)?,
+    openPlaces: () -> Unit,
     modifier: Modifier,
 ) {
     SoftCard(modifier.fillMaxWidth()) {
@@ -130,7 +164,7 @@ private fun HomeCard(
             Notice(it, warning = state.destination != null)
             Spacer(Modifier.height(10.dp))
         }
-        SavedPlaces(state.settings, viewModel)
+        SavedPlaces(state.settings, viewModel, openPlaces)
         Spacer(Modifier.height(8.dp))
         Row(
             Modifier.clickable(onClickLabel = "ما الذي تتجنبه", onClick = openSettings).horizontalScroll(rememberScrollState()),
@@ -138,11 +172,13 @@ private fun HomeCard(
         ) {
             CHOICES.filter { it.selected(state.settings.avoid) }.forEach { Chip("بلا ${it.label}", color = it.color) }
         }
-        PanicButton(viewModel, Modifier.align(Alignment.CenterHorizontally))
-        if (openMaps != null) {
-            TextButton(openMaps, Modifier.align(Alignment.CenterHorizontally)) {
-                Icon(Icons.Rounded.CloudDownload, null, Modifier.size(20.dp))
-                Text("  الخريطة دون إنترنت")
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+            PanicButton(viewModel)
+            if (openMaps != null) {
+                TextButton(openMaps) {
+                    Icon(Icons.Rounded.CloudDownload, null, Modifier.size(20.dp))
+                    Text("  دون إنترنت")
+                }
             }
         }
     }
@@ -164,6 +200,10 @@ private fun PickCard(slot: SavedSlot, viewModel: AppViewModel, modifier: Modifie
                 )
             }
             SoftIconButton(Icons.Rounded.Close, "إلغاء", { viewModel.pickFor(null) })
+        }
+        TextButton(viewModel::startPicking, Modifier.align(Alignment.CenterHorizontally)) {
+            Icon(Icons.Rounded.PinDrop, null, Modifier.size(18.dp))
+            Text("  اختر من الخريطة")
         }
     }
 }
@@ -191,6 +231,10 @@ private fun PointActions(viewModel: AppViewModel, state: UiState, modifier: Modi
                 Icon(Icons.Rounded.DoNotDisturbOn, null, Modifier.size(18.dp), tint = Palette.Warning)
                 Text("  تجنّب هذا الشارع", color = Palette.Warning)
             }
+        }
+        TextButton(viewModel::favoritePressed) {
+            Icon(Icons.Rounded.Star, null, Modifier.size(18.dp))
+            Text("  أضف إلى المفضلة")
         }
         TextButton({ state.pressed?.let(viewModel::avoidPlace) }) {
             Icon(Icons.Rounded.DoNotDisturbOn, null, Modifier.size(18.dp), tint = Palette.Warning)

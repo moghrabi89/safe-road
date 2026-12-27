@@ -21,7 +21,7 @@ import java.io.File
  */
 class SafeRoadApplication : Application(), NavigationHost {
     private val speaker by lazy { Speaker(this) }
-    val location by lazy { LocationSource(this) { position, heading -> navigation.onPosition(position, heading) } }
+    val location by lazy { LocationSource(this, { at, heading, accuracy -> navigation.onPosition(at, heading, accuracy) }) }
 
     override val navigation by lazy {
         AppViewModel(

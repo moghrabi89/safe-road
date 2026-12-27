@@ -101,7 +101,10 @@ class Router(private val graph: Graph) {
         fun model(options: AvoidOptions, banTunnels: Boolean) =
             CostModel(graph, options, banTunnels, away.marked, penalised, away.zoned, eased, easedFactor)
         val strict = model(choices, choices.tunnels)
-        val start = snap(request.from, strict) ?: return Found(RouteResult.OffNetwork(isOrigin = true))
+        // A moving car starts where it is, even on a road it would rather not be on.
+        val start = request.heading?.let { graph.snapMoving(request.from, it) }
+            ?: snap(request.from, strict)
+            ?: return Found(RouteResult.OffNetwork(isOrigin = true))
         val end = snap(request.to, strict) ?: return Found(RouteResult.OffNetwork(isOrigin = false))
 
         var path = search(start, end, strict, request.heading)
@@ -129,6 +132,8 @@ class Router(private val graph: Graph) {
             .take(limit)
             .toList()
     }
+
+    fun streetName(point: LatLng): String = graph.streetName(point)
 
     fun hasStreet(point: LatLng): Boolean = graph.streetAround(point).isNotEmpty()
 

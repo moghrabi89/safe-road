@@ -1,5 +1,7 @@
 package jo.saferoad.app
 
+import jo.saferoad.core.LatLng
+import androidx.compose.runtime.remember
 import jo.saferoad.app.platform.PhoneActions
 import android.Manifest
 import android.content.pm.PackageManager
@@ -62,8 +64,13 @@ class MainActivity : ComponentActivity() {
                     maps, app.offlineMaps::download, app.offlineMaps::cancel, app.offlineMaps::delete,
                 )
                 val downloaded = app.downloadedStyle.takeIf { !online && maps.installed.isNotEmpty() }
-                MainScreen(state, viewModel, offline, PhoneActions.of(this)) {
-                    MapPane(state, viewModel::onMapLongPress, viewModel::select, downloaded)
+                // Kept outside the state: it changes with every pan of the map.
+                val centre = remember { arrayOfNulls<LatLng>(1) }
+                MainScreen(state, viewModel, offline, PhoneActions.of(this), { centre[0] }) {
+                    MapPane(
+                        state, viewModel::onMapLongPress, viewModel::select, viewModel::mapMovedByHand,
+                        { centre[0] = it }, downloaded,
+                    )
                 }
             }
         }

@@ -13,6 +13,9 @@ interface Engine {
     suspend fun load()
     suspend fun route(request: RouteRequest, kind: RouteKind = RouteKind.CALM): RouteResult
     suspend fun routes(request: RouteRequest): RouteOptions
+    /** The name of the street at [point], empty when it has none. */
+    suspend fun streetName(point: LatLng): String
+
     /** Whether a road passes close enough to [point] to be marked. */
     suspend fun hasStreet(point: LatLng): Boolean
     suspend fun search(query: String, near: LatLng?): List<Place>

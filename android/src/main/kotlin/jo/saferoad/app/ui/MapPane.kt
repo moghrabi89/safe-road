@@ -1,5 +1,8 @@
 package jo.saferoad.app.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animate
 import org.maplibre.android.style.layers.CircleLayer
 import jo.saferoad.app.ahead
 import android.graphics.Bitmap
@@ -58,6 +61,8 @@ import org.maplibre.android.geometry.LatLng as MapPoint
 private const val STYLE_URL = "asset://soft_style.json"
 /** How far from a line a tap still counts, in pixels. */
 private const val TAP = 24f
+/** A jump longer than this is a new fix elsewhere, not movement. */
+private const val GLIDE_LIMIT = 150.0
 private val AMMAN = MapPoint(31.9539, 35.9106)
 
 @Composable
@@ -65,12 +70,16 @@ fun MapPane(
     state: UiState,
     onLongPress: (LatLng) -> Unit,
     onSelect: (RouteKind) -> Unit,
+    onMovedByHand: () -> Unit,
+    onCentre: (LatLng) -> Unit,
     /** The style that reads the downloaded map, when it should be used. */
     offlineStyle: String? = null,
 ) {
     val context = LocalContext.current
     val longPress by rememberUpdatedState(onLongPress)
     val select by rememberUpdatedState(onSelect)
+    val movedByHand by rememberUpdatedState(onMovedByHand)
+    val centre by rememberUpdatedState(onCentre)
     val screen by rememberUpdatedState(state.screen)
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
@@ -94,6 +103,12 @@ fun MapPane(
                         .firstOrNull()?.getStringProperty("kind")
                     if (kind != null && screen == Screen.PREVIEW) select(RouteKind.valueOf(kind))
                     kind != null
+                }
+                ready.addOnCameraMoveStartedListener { reason ->
+                    if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) movedByHand()
+                }
+                ready.addOnCameraIdleListener {
+                    ready.cameraPosition.target?.let { centre(LatLng(it.latitude, it.longitude)) }
                 }
                 map = ready
             }
@@ -128,9 +143,12 @@ fun MapPane(
             style = loaded
         }
     }
-    LaunchedEffect(style, state.route, state.options, state.screen, state.choosing) {
+    LaunchedEffect(style, state.route, state.options, state.screen, state.choosing, state.settings.alternatives) {
         val others = state.options.filter {
-            it.kind != state.kind && (state.screen == Screen.PREVIEW || state.choosing)
+            it.kind != state.kind && (
+                state.screen == Screen.PREVIEW || state.choosing ||
+                    (state.screen == Screen.NAVIGATING && state.settings.alternatives)
+                )
         }
         style?.let { drawRoute(it, state.route, state.kind, others) }
     }
@@ -146,8 +164,26 @@ fun MapPane(
             map?.animateCamera(CameraUpdateFactory.newLatLngZoom(MapPoint(looking.lat, looking.lon), 16.5), 900)
         }
     }
-    LaunchedEffect(style, state.position, state.destination, state.customStart) {
-        style?.source("me")?.setGeoJson(points(state.position ?: state.customStart))
+    // While driving on the route the car is drawn on it; off it, exactly where it is.
+    val driving = state.screen == Screen.NAVIGATING
+    val car = (if (driving) state.progress?.onRoute else null) ?: state.position ?: state.customStart
+    val facing = if (driving) state.heading ?: state.progress?.bearing else null
+    // Glide between fixes instead of jumping once a second.
+    var shown by remember { mutableStateOf<LatLng?>(null) }
+    LaunchedEffect(style, car, facing) {
+        val source = style?.source("me") ?: return@LaunchedEffect
+        val from = shown
+        val glide = from != null && car != null && Geo.distance(from, car) < GLIDE_LIMIT
+        fun draw(point: LatLng?) {
+            shown = point
+            source.setGeoJson(car(point, facing))
+        }
+        if (!glide) return@LaunchedEffect draw(car)
+        animate(0f, 1f, animationSpec = tween(900, easing = LinearEasing)) { t, _ ->
+            draw(Geo.interpolate(from!!, car!!, t.toDouble()))
+        }
+    }
+    LaunchedEffect(style, state.destination) {
         style?.source("goal")?.setGeoJson(points(state.destination?.location))
     }
     // Show the driver's own neighbourhood, close enough for the buildings to stand up.
@@ -167,28 +203,26 @@ fun MapPane(
         val bounds = LatLngBounds.Builder().includes(route.points.map { MapPoint(it.lat, it.lon) }).build()
         ready.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 90, 120, 90, view.height * 3 / 5), 900)
     }
-    // Follow the driver with a tilted, heading up camera.
-    LaunchedEffect(map, state.screen, state.position) {
+    // Follow the car, facing the way it actually moves, until the driver moves the map.
+    LaunchedEffect(map, state.screen, car, facing, state.following) {
         val ready = map ?: return@LaunchedEffect
-        val position = state.position ?: return@LaunchedEffect
-        if (state.screen != Screen.NAVIGATING) return@LaunchedEffect
+        if (!driving) {
+            ready.moveCamera(CameraUpdateFactory.paddingTo(0.0, 0.0, 0.0, 0.0))
+            return@LaunchedEffect
+        }
+        val position = car ?: return@LaunchedEffect
+        if (!state.following) return@LaunchedEffect
         val camera = CameraPosition.Builder()
             .target(MapPoint(position.lat, position.lon))
             .zoom(17.0)
             .tilt(55.0)
-        state.route?.let { heading(it, position) }?.let { camera.bearing(it) }
-        ready.animateCamera(CameraUpdateFactory.newCameraPosition(camera.build()), 900)
+            // The car sits low on the screen, leaving the road ahead in view.
+            .padding(0.0, view.height * 0.3, 0.0, 0.0)
+        facing?.let { camera.bearing(it) }
+        ready.easeCamera(CameraUpdateFactory.newCameraPosition(camera.build()), 1000, false)
     }
 
     AndroidView({ view }, Modifier.fillMaxSize())
-}
-
-/** Direction of the route a little ahead of [position]. */
-private fun heading(route: Route, position: LatLng): Double? {
-    val nearest = route.points.indices.minByOrNull { Geo.distance(route.points[it], position) } ?: return null
-    val ahead = (nearest + 1..route.points.lastIndex)
-        .firstOrNull { Geo.distance(route.points[nearest], route.points[it]) > 25 } ?: return null
-    return Geo.bearing(route.points[nearest], route.points[ahead])
 }
 
 private fun Style.source(id: String) = getSourceAs<GeoJsonSource>(id)
@@ -229,10 +263,13 @@ private fun addOverlayLayers(style: Style, density: Float) {
     line("hazard-line", "hazards", 7f, color("#7A1F1F"), PropertyFactory.lineDasharray(arrayOf(0.8f, 1.2f)))
 
     style.addImage("puck", puckImage(density))
+    style.addImage("arrow", arrowImage(density))
     style.addImage("pin", pinImage(density))
     style.addLayer(
         SymbolLayer("me-puck", "me").withProperties(
-            PropertyFactory.iconImage("puck"),
+            PropertyFactory.iconImage(Expression.get("icon")),
+            PropertyFactory.iconRotate(Expression.get("bearing")),
+            PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
             PropertyFactory.iconAllowOverlap(true),
             PropertyFactory.iconIgnorePlacement(true),
         ),
@@ -268,6 +305,23 @@ private fun puckImage(density: Float): Bitmap {
     return bitmap
 }
 
+/** The car while driving: the same disc with an arrow showing which way it faces. */
+private fun arrowImage(density: Float): Bitmap {
+    val bitmap = puckImage(density)
+    val canvas = Canvas(bitmap)
+    val mid = bitmap.width / 2f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+    val arrow = Path().apply {
+        moveTo(mid, mid - 9 * density)
+        lineTo(mid + 7 * density, mid + 7 * density)
+        lineTo(mid, mid + 3 * density)
+        lineTo(mid - 7 * density, mid + 7 * density)
+        close()
+    }
+    canvas.drawPath(arrow, paint)
+    return bitmap
+}
+
 /** A rounded destination pin standing on its own shadow. */
 private fun pinImage(density: Float): Bitmap {
     val width = (48 * density).toInt()
@@ -298,6 +352,17 @@ private fun pinImage(density: Float): Bitmap {
 
 private fun points(point: LatLng?): FeatureCollection = FeatureCollection.fromFeatures(
     listOfNotNull(point?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) }),
+)
+
+private fun car(point: LatLng?, facing: Double?): FeatureCollection = FeatureCollection.fromFeatures(
+    listOfNotNull(
+        point?.let {
+            Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)).apply {
+                addStringProperty("icon", if (facing == null) "puck" else "arrow")
+                addNumberProperty("bearing", facing ?: 0.0)
+            }
+        },
+    ),
 )
 
 private fun line(points: List<LatLng>) =
