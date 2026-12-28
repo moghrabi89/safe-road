@@ -14,8 +14,8 @@ android {
         applicationId = "jo.saferoad.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.8.1"
+        versionCode = 13
+        versionName = "2.0.0"
     }
 
     // A lasting key kept outside the repository; without one the debug key signs the APK.
@@ -56,7 +56,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true
+        buildConfig = true }
     testOptions { unitTests.isIncludeAndroidResources = true }
     lint { abortOnError = true }
 }

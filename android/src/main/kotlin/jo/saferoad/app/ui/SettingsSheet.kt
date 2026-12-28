@@ -54,10 +54,6 @@ fun SettingsContent(settings: Settings, onChange: (Settings) -> Unit, onShare: (
             label = { Text("خادم خاص (اختياري، https)") },
             supportingText = { Text("اتركه فارغاً ليبقى كل شيء على هاتفك") },
         )
-        Text(
-            "بيانات الطرق والأماكن: © OpenStreetMap ومساهموه. عرض الخريطة: OpenFreeMap.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Palette.Muted,
-        )
+        About()
     }
 }

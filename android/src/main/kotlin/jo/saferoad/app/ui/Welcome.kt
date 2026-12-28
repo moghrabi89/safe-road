@@ -56,7 +56,8 @@ fun WelcomeScreen(initial: AvoidOptions, onAccept: (AvoidOptions) -> Unit) {
         RaisedButton("لنبدأ بهدوء", { onAccept(avoid) }, Modifier.fillMaxWidth(), Icons.Rounded.Navigation)
         Spacer(Modifier.height(14.dp))
         Text(
-            "بيانات الخرائط قد تكون ناقصة، فانتبه دائماً للطريق. التطبيق لا يغني عن دعم مختص نفسي.",
+            "الخرائط قد تكون ناقصة، فاتبع إشارات المرور وما تراه أمامك، ولا تلمس الهاتف أثناء القيادة. " +
+                "التطبيق لا يغني عن مختص نفسي.",
             style = MaterialTheme.typography.bodySmall,
             color = Palette.Muted,
             textAlign = TextAlign.Center,
